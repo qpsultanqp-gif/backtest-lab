@@ -39,6 +39,7 @@ export function Library({ onUse }: { onUse: (e: Example) => void }) {
             <div className="row" style={{ gap: 6 }}><span className="badge">{e.category}</span><span className="badge">{e.timeframe}</span><span className="badge">{e.markets}</span></div>
             <div className="txt">{e.text}</div>
             <div className="small muted">{e.explain}</div>
+            {e.tested && <div className="small" style={{ color: 'var(--warn, #f5a623)' }}><b>Tested:</b> {e.tested}</div>}
             <div className="row"><button className="btn primary" onClick={() => onUse(e)}><Icon.backtest /> Use this strategy</button>
               <button className="btn ghost small" onClick={() => navigator.clipboard?.writeText(e.text)}>Copy text</button></div>
           </div>

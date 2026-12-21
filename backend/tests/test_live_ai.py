@@ -207,7 +207,11 @@ def test_ai_questions_block():
 
 # ---------- examples & insights ----------
 def test_all_examples_parse():
+    from backtester.strategy.schema import Strategy
     for e in EXAMPLES:
+        if "strategy" in e:  # prebuilt session strategies: validated, not parsed from text
+            Strategy.model_validate(e["strategy"])
+            continue
         r = parse_strategy(e["text"], e["timeframe"], {"type": "fixed_qty", "value": 1})
         assert r.ok, (e["id"], r.errors, r.questions)
 

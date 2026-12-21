@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .schema import (INDICATOR_PARAMS, AllOf, AnyOf, Compare, IndicatorOperand, Not, ParamOperand, PriceOperand,
-                     Strategy, ValueOperand)
+                     Strategy, TimeOperand, ValueOperand)
 
 OPS = {">": "is above", "<": "is below", ">=": "is at or above", "<=": "is at or below",
        "crosses_above": "crosses above", "crosses_below": "crosses below"}
@@ -13,10 +13,17 @@ def indicator_label(spec) -> str:
     vals = [str(spec.params.get(k, p[k][0])) for k in p]
     src = "" if spec.source == "close" or spec.type == "atr" else f" of {spec.source}"
     tf = f" [{spec.timeframe}]" if spec.timeframe else ""
+    if spec.type == "session_range":
+        a, b = (float(spec.params.get(k, p[k][0])) for k in ("start", "end"))
+        hm = lambda x: f"{int(x):02d}:{int(round((x % 1) * 60)):02d}"
+        return f"SESSION RANGE {hm(a)}-{hm(b)} {spec.tz}"
     return f"{spec.type.upper()}({', '.join(vals)}){src}{tf}"
 
 
 def operand_label(o, s: Strategy) -> str:
+    if isinstance(o, TimeOperand):
+        names = {"hour": "hour", "minute": "minute", "weekday": "weekday (0=Mon)", "time_of_day": "time of day (hours)"}
+        return f"{names[o.field]} [{o.tz}, at bar close]"
     if isinstance(o, ValueOperand):
         return f"{o.value:g}"
     if isinstance(o, ParamOperand):
@@ -78,6 +85,9 @@ def describe(s: Strategy) -> dict[str, str]:
     def stop(sp, kind):
         if sp.type == "none":
             return "none"
+        if sp.type == "level":
+            parts = [f"longs at {sp.long_level}" if sp.long_level else "", f"shorts at {sp.short_level}" if sp.short_level else ""]
+            return "at indicator level: " + ", ".join(x for x in parts if x)
         unit = {"percent": "% from entry", "atr": f" x ATR({sp.atr_period})", "points": " price points",
                 "ticks": " ticks", "r_multiple": " x initial risk (R)"}[sp.type]
         return f"{kind}{sp.value}{unit}"
@@ -100,6 +110,7 @@ def describe(s: Strategy) -> dict[str, str]:
         "take_profit": stop(s.take_profit, ""),
         "trailing_stop": stop(s.trailing_stop, ""),
         "time_exit": f"after {s.max_bars_in_trade} bars" if s.max_bars_in_trade else "none",
+        "max_entries_per_day": str(s.max_entries_per_day) if s.max_entries_per_day else "n/a",
         "sizing": sizing,
         "indicators": "; ".join(f"{i.id} = {indicator_label(i)}" for i in s.indicators) or "none",
         "reversal": ("opposite entry closes and reverses the position" if s.reverse_on_opposite_entry

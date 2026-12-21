@@ -58,7 +58,7 @@ def test_unitless_stop_and_fast_slow_are_clarified():
     r2 = parse_strategy("Buy when the fast EMA crosses above the slow EMA. stop loss 2", "1h",
                         resolutions={"ma_periods": "20_50", "stop_unit": "percent"})
     assert r2.ok
-    assert r2.strategy["stop_loss"] == {"type": "percent", "value": 2.0, "atr_period": 14}
+    assert {k: v for k, v in r2.strategy["stop_loss"].items() if v is not None} == {"type": "percent", "value": 2.0, "atr_period": 14}
 
 
 def test_unknown_condition_blocks_with_question():

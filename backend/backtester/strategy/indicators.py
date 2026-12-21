@@ -123,7 +123,33 @@ def compute_on(df: pd.DataFrame, spec: IndicatorSpec) -> dict[str | None, pd.Ser
     if t == "stdev":
         n = int(_p(spec, "period"))
         return {None: src.rolling(n, min_periods=n).std(ddof=1)}
+    if t == "session_range":
+        return session_range(df, float(_p(spec, "start")), float(_p(spec, "end")), spec.tz)
     raise ValueError(f"unknown indicator {t}")
+
+
+def session_range(df: pd.DataFrame, start: float, end: float, tz: str = "UTC") -> dict[str, pd.Series]:
+    """High/low of the most recent COMPLETED session window [start, end) (local hours, by bar open time).
+
+    The value appears at the close of the window's last bar and is held until the next window completes,
+    so a bar never sees a range that is still forming (no look-ahead). Windows may wrap midnight (start > end).
+    """
+    if start == end:
+        raise ValueError("session_range start and end must differ")
+    loc = df.index.tz_convert(tz) if df.index.tz is not None else df.index.tz_localize("UTC").tz_convert(tz)
+    h = np.asarray(loc.hour + loc.minute / 60.0, dtype=float)
+    inside = (h >= start) & (h < end) if start < end else (h >= start) | (h < end)
+    inside_s = pd.Series(inside, index=df.index)
+    first = inside_s & ~inside_s.shift(1, fill_value=False)
+    last = inside_s & ~inside_s.shift(-1, fill_value=False)
+    # a window still open at the end of the data is not complete
+    last.iloc[-1] = False
+    sid = first.cumsum().where(inside_s)
+    hi = df["high"].groupby(sid).transform("max")
+    lo = df["low"].groupby(sid).transform("min")
+    hi_s = hi.where(last).ffill()
+    lo_s = lo.where(last).ffill()
+    return {"high": hi_s, "low": lo_s, "mid": (hi_s + lo_s) / 2, "width": hi_s - lo_s}
 
 
 def compute_indicator(df: pd.DataFrame, spec: IndicatorSpec, base_tf: str) -> dict[str | None, pd.Series]:
@@ -166,6 +192,8 @@ def warmup_bars(spec: IndicatorSpec, base_tf: str) -> int:
     n = max(vals) if vals else 1
     if spec.type == "macd":
         n = float(spec.params.get("slow", 26)) + float(spec.params.get("signal", 9))
+    if spec.type == "session_range":
+        return int(24 * 60 / max(1, to_delta(base_tf).total_seconds() / 60)) + 1
     if spec.type in ("ema", "rsi", "atr", "macd"):
         n *= 3  # recursive filters need extra history to stabilise
     return int(n * mult) + mult

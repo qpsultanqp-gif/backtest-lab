@@ -77,3 +77,30 @@ GUIDE = {
         "With an Anthropic API key in Settings, the AI assistant can interpret free-form descriptions too.",
     ],
 }
+
+# --- gold session strategies (prebuilt rules; tested on Binance XAUUSDT 2026 and PAXGUSDT 2025) ---
+from .gold_sessions import london_breakout, ny_momentum, ny_orb  # noqa: E402
+
+EXAMPLES.extend([
+    {"id": "gold_ny_momentum", "title": "Gold NY session momentum", "category": "Gold sessions", "level": "Advanced",
+     "markets": "Gold (XAUUSDT, PAXGUSDT)", "timeframe": "15m",
+     "text": "At 08:00 New York: if gold fell overnight (since 21:00 NY), go short; if it rose and is above its 20-day average, go long. "
+             "At 09:00, short a first-hour rally on days without an overnight fall. Close everything at 16:00 New York. Weekdays only.",
+     "explain": "Trades the US session in the direction of the overnight move. Found by scanning 2026 gold data.",
+     "tested": "2026 XAUUSDT +43.9% (DD -9.9%, PF 1.55) but 2025 PAXGUSDT (unseen, rising market) -21.6%. Failed out-of-sample: "
+               "the 2026 result came from that year's falling market.",
+     "strategy": ny_momentum()},
+    {"id": "gold_london_breakout", "title": "Gold Asian-range breakout (London open)", "category": "Gold sessions", "level": "Intermediate",
+     "markets": "Gold (XAUUSDT, PAXGUSDT)", "timeframe": "15m",
+     "text": "Mark the 00:00-07:00 London high and low. From 07:00 to 11:00 London, trade the first 15m close outside it. Stop at the other "
+             "side of the range, target 1R, close at 16:00 London. One trade per day, risk 1% per trade.",
+     "explain": "The classic London breakout of the Asian range, the most-cited gold day-trading setup.",
+     "tested": "2026 XAUUSDT +18.4% (PF 1.6) but 2025 PAXGUSDT -16.5% (PF 0.6). Not robust across years.",
+     "strategy": london_breakout(tp_r=1.0)},
+    {"id": "gold_ny_orb", "title": "Gold New York opening-range breakout", "category": "Gold sessions", "level": "Intermediate",
+     "markets": "Gold (XAUUSDT, PAXGUSDT)", "timeframe": "15m",
+     "text": "Mark the 09:30-10:00 New York range. Until 12:00, trade the first break; stop at the other side, 2R target, exit 12:00. Risk 1%.",
+     "explain": "Opening-range breakout at the US stock open.",
+     "tested": "Lost in both years: 2026 -40.2%, 2025 -36.0% (PF 0.4). Kept as a reference for what fails.",
+     "strategy": ny_orb(9.5, 10.0, tf="15m")},
+])

@@ -5,7 +5,8 @@ import numpy as np
 import pandas as pd
 
 from .indicators import compute_indicator, price_series
-from .schema import AllOf, AnyOf, Compare, IndicatorOperand, Not, PriceOperand, Strategy, ValueOperand
+from ..timeframes import to_delta
+from .schema import AllOf, AnyOf, Compare, IndicatorOperand, Not, PriceOperand, Strategy, TimeOperand, ValueOperand
 
 
 class SignalSet:
@@ -17,7 +18,22 @@ class SignalSet:
         self.indicators = indicators
 
 
+def time_values(index: pd.DatetimeIndex, timeframe: str, field: str, tz: str) -> np.ndarray:
+    """Clock value at each bar's CLOSE (open time + bar length), in the given time zone."""
+    close = index + to_delta(timeframe)
+    loc = close.tz_convert(tz) if close.tz is not None else close.tz_localize("UTC").tz_convert(tz)
+    if field == "hour":
+        return np.asarray(loc.hour, dtype=float)
+    if field == "minute":
+        return np.asarray(loc.minute, dtype=float)
+    if field == "weekday":
+        return np.asarray(loc.weekday, dtype=float)
+    return np.asarray(loc.hour + loc.minute / 60.0, dtype=float)
+
+
 def _operand(o, df: pd.DataFrame, ind: dict[tuple[str, str | None], pd.Series]) -> np.ndarray:
+    if isinstance(o, TimeOperand):
+        return time_values(df.index, df.attrs.get("timeframe", "1h"), o.field, o.tz)
     if isinstance(o, ValueOperand):
         return np.full(len(df), float(o.value))
     if isinstance(o, PriceOperand):
@@ -76,6 +92,7 @@ def compute_signals(strategy: Strategy, df: pd.DataFrame) -> SignalSet:
             ind[(spec.id, k)] = s
             flat[spec.id if k is None else f"{spec.id}.{k}"] = s
     n = len(df)
+    df.attrs["timeframe"] = strategy.timeframe
     false = np.zeros(n, dtype=bool)
 
     def ev(c):

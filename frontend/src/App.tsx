@@ -39,7 +39,7 @@ function Step({ n, title, done, children, right }: { n: number; title: string; d
 export default function App() {
   const [page, setPage] = useState<Page>('dashboard')
   const [userSettings, setUserSettings] = useState<UserSettings | null>(null)
-  const [inject, setInject] = useState<{ text: string; name: string; timeframe: string; nonce: number } | null>(null)
+  const [inject, setInject] = useState<{ text: string; name: string; timeframe: string; nonce: number; strategy?: Strategy } | null>(null)
   const [clock, setClock] = useState(new Date())
   const [instruments, setInstruments] = useState<Instrument[]>([])
   const [discovery, setDiscovery] = useState<Discovery[]>([])
@@ -92,7 +92,7 @@ export default function App() {
 
   const useExample = (e: Example) => {
     setTimeframe(e.timeframe)
-    setInject({ text: e.text, name: e.title, timeframe: e.timeframe, nonce: Date.now() })
+    setInject({ text: e.text, name: e.title, timeframe: e.timeframe, nonce: Date.now(), strategy: e.strategy })
     setPage('backtest'); window.scrollTo(0, 0)
   }
 

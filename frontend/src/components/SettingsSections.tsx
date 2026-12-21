@@ -87,10 +87,14 @@ export function RiskSection({ strategy, onChange }: { strategy: Strategy; onChan
       <label className="f">Stop loss
         <div className="row">
           <select value={sl.type} onChange={(e) => setK('stop_loss', { type: e.target.value })}>
-            {['none', 'percent', 'atr', 'points', 'ticks'].map((x) => <option key={x}>{x}</option>)}
+            {['none', 'percent', 'atr', 'points', 'ticks', 'level'].map((x) => <option key={x}>{x}</option>)}
           </select>
-          <input type="number" step="any" style={{ width: 90 }} value={typeof sl.value === 'number' ? sl.value : 0} disabled={sl.type === 'none'} onChange={(e) => setK('stop_loss', { value: Number(e.target.value) })} />
+          {sl.type === 'level' ? <>
+            <input style={{ width: 90 }} placeholder="long: id.low" value={(sl as Record<string, unknown>).long_level as string ?? ''} onChange={(e) => setK('stop_loss', { long_level: e.target.value || null })} />
+            <input style={{ width: 90 }} placeholder="short: id.high" value={(sl as Record<string, unknown>).short_level as string ?? ''} onChange={(e) => setK('stop_loss', { short_level: e.target.value || null })} />
+          </> : <input type="number" step="any" style={{ width: 90 }} value={typeof sl.value === 'number' ? sl.value : 0} disabled={sl.type === 'none'} onChange={(e) => setK('stop_loss', { value: Number(e.target.value) })} />}
         </div>
+        {sl.type === 'level' && <span className="hint">Stop at an indicator value, e.g. asia.low / asia.high for a session range.</span>}
       </label>
       <label className="f">Take profit
         <div className="row">
@@ -99,6 +103,9 @@ export function RiskSection({ strategy, onChange }: { strategy: Strategy; onChan
           </select>
           <input type="number" step="any" style={{ width: 90 }} value={typeof tp.value === 'number' ? tp.value : 0} disabled={tp.type === 'none'} onChange={(e) => setK('take_profit', { value: Number(e.target.value) })} />
         </div>
+      </label>
+      <label className="f">Max entries per day
+        <input type="number" min={0} step={1} placeholder="no limit" value={strategy.max_entries_per_day ?? ''} onChange={(e) => onChange({ ...strategy, max_entries_per_day: e.target.value ? Number(e.target.value) : null })} />
       </label>
       <label className="f">Leverage cap (for % sizing)<input type="number" min={0.1} step="any" value={sz.max_leverage ?? 10} onChange={(e) => setK('sizing', { max_leverage: Number(e.target.value) })} /></label>
     </div>

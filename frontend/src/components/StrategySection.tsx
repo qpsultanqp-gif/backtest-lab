@@ -12,7 +12,7 @@ interface Props {
   confirmed: boolean
   setConfirmed: (b: boolean) => void
   aiEnabled: boolean
-  inject: { text: string; name: string; timeframe: string; nonce: number } | null
+  inject: { text: string; name: string; timeframe: string; nonce: number; strategy?: Strategy } | null
 }
 
 export const defaultSizing = (inst: Instrument | null) =>
@@ -22,7 +22,7 @@ export const defaultSizing = (inst: Instrument | null) =>
 const RULE_ROWS: [string, string][] = [
   ['mode', 'Mode'],
   ['timeframe', 'Timeframe'], ['direction', 'Direction'], ['entry_long', 'Long entry'], ['exit_long', 'Long exit'],
-  ['entry_short', 'Short entry'], ['exit_short', 'Short exit'], ['stop_loss', 'Stop loss'], ['take_profit', 'Take profit'],
+  ['entry_short', 'Short entry'], ['exit_short', 'Short exit'], ['stop_loss', 'Stop loss'], ['take_profit', 'Take profit'], ['max_entries_per_day', 'Max entries / day'],
   ['trailing_stop', 'Trailing stop'], ['time_exit', 'Time exit'], ['sizing', 'Position sizing'], ['reversal', 'Opposite signal'],
   ['indicators', 'Indicators'],
 ]
@@ -48,7 +48,8 @@ export function StrategySection(p: Props) {
   useEffect(() => {
     if (!p.inject) return
     setText(p.inject.text); setName(p.inject.name); setResolutions({})
-    interpret({}, p.inject.text, p.inject.name, p.inject.timeframe)
+    if (p.inject.strategy) loadPrebuilt(p.inject.strategy)
+    else interpret({}, p.inject.text, p.inject.name, p.inject.timeframe)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.inject?.nonce])
 
@@ -57,6 +58,21 @@ export function StrategySection(p: Props) {
     try {
       const r = await api.aiStrategy({ text, timeframe: p.timeframe, default_sizing: defaultSizing(p.instrument), answers, name })
       setResult({ ...r, supported_phrases: r.supported_phrases ?? [] })
+      p.setConfirmed(false)
+      if (r.ok && r.strategy) {
+        p.setStrategy(r.strategy, r.readable)
+        if (r.strategy.timeframe !== p.timeframe) p.setTimeframe(r.strategy.timeframe)
+      } else p.setStrategy(null)
+    } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+  }
+
+  // Library strategies that use rules the plain-language reader can't express (session times, level stops)
+  const loadPrebuilt = async (s: Strategy) => {
+    setBusy(true); setErr(null); setMsg(null); setEngine('rules')
+    try {
+      const r = await api.validate(s)
+      setResult({ ok: r.ok, strategy: r.strategy ?? null, readable: r.readable ?? null, assumptions: ['Loaded exactly as built in the library (session-time rules).'],
+        questions: [], errors: r.errors ?? [], supported_phrases: [] } as never)
       p.setConfirmed(false)
       if (r.ok && r.strategy) {
         p.setStrategy(r.strategy, r.readable)

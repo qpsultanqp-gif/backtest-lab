@@ -158,6 +158,8 @@ def run_backtest(req: BacktestRequest, progress: ProgressFn = _noop, provider=No
         if k.startswith("skipped") and v:
             run_warnings.append({"code": k, "severity": "warning", "message": {
                 "skipped_min_qty": f"{v} entries skipped: computed size was below the minimum order size/step.",
+                "skipped_bad_stop_level": f"{v} entries skipped: the stop level was missing or on the wrong side of price.",
+                "skipped_daily_limit": f"{v} entries skipped: daily entry limit reached.",
                 "skipped_min_notional": f"{v} entries skipped: order value below the exchange minimum notional.",
                 "skipped_no_stop_distance": f"{v} entries skipped: stop distance unavailable (e.g. ATR warm-up).",
                 "skipped_equity_depleted": f"{v} entries skipped: equity depleted.",

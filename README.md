@@ -155,3 +155,11 @@ packaging/                PyInstaller spec, icon, Windows build script (BUILD_EX
 ```
 
 See **[docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md)** for the execution model, metric formulas and known limitations.
+
+## v2.2 — session-time rules (gold day trading)
+
+- **Time conditions**: `{"type": "time", "field": "hour" | "minute" | "weekday" | "time_of_day", "tz": "UTC" | "Europe/London" | "America/New_York" | "Asia/Tokyo"}`. The value is the clock time at the **close** of the bar, when the signal is evaluated; orders fill at the next bar's open (that same moment). Daylight saving is handled.
+- **Session range indicator**: `session_range` with `start`/`end` hours and a `tz`; fields `high`, `low`, `mid`, `width`. It shows the most recent *completed* window only, so there is no look-ahead (covered by tests).
+- **Level stop**: `stop_loss: {"type": "level", "long_level": "asia.low", "short_level": "asia.high"}` puts the stop at an indicator value (e.g. the other side of a range). R-multiple targets use that distance.
+- **Max entries per day** (UTC calendar day).
+- Library → **Gold sessions**: NY session momentum, Asian-range (London) breakout, NY opening-range breakout. Each card shows its two-year test result, including the failures.

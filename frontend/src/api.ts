@@ -102,7 +102,7 @@ export interface Tick { symbol: string; name?: string; price?: number | null; ch
 export interface LiveResp { ok: boolean; source?: string; fetched_at?: string; items: Tick[]; error?: string; needs_key?: boolean; warnings?: string[] }
 export interface NewsItem { title: string; url: string; summary: string; time?: string | null; source: string; region?: string; kind: string }
 export interface NewsResp { fetched_at: string; items: NewsItem[]; sources: { source: string; ok: boolean; error?: string; count?: number; needs_key?: boolean }[] }
-export interface Example { id: string; title: string; category: string; level: string; markets: string; timeframe: string; text: string; explain: string }
+export interface Example { id: string; title: string; category: string; level: string; markets: string; timeframe: string; text: string; explain: string; strategy?: Strategy; tested?: string }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   let r: Response

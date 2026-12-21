@@ -190,7 +190,19 @@ class Engine:
         pending_ctx: dict = {}
         equity = np.full(n, np.nan)
         position = np.zeros(n)
-        counters = {"skipped_min_qty": 0, "skipped_min_notional": 0, "skipped_no_stop_distance": 0,
+        lvl_long = lvl_short = None
+        if s.stop_loss.type == "level":
+            def _lvl(ref):
+                if not ref:
+                    return None
+                ser = sig.indicators.get(ref)
+                if ser is None:
+                    raise ValueError(f"level stop indicator '{ref}' not found")
+                return ser.to_numpy(float)
+            lvl_long, lvl_short = _lvl(s.stop_loss.long_level), _lvl(s.stop_loss.short_level)
+        day_key = idx.normalize()
+        entries_by_day: dict = {}
+        counters = {"skipped_bad_stop_level": 0, "skipped_daily_limit": 0, "skipped_min_qty": 0, "skipped_min_notional": 0, "skipped_no_stop_distance": 0,
                     "conflicting_signals": 0, "stops": 0, "targets": 0, "trailing_stops": 0, "rolls": 0,
                     "skipped_equity_depleted": 0, "gap_fills": 0}
         warnings: list[str] = []
@@ -238,8 +250,20 @@ class Engine:
             if eq <= 0:
                 counters["skipped_equity_depleted"] += 1
                 return
+            if s.max_entries_per_day and entries_by_day.get(day_key[i], 0) >= s.max_entries_per_day:
+                counters["skipped_daily_limit"] += 1
+                return
             atr_stop = atrs.get(s.stop_loss.atr_period, np.full(n, np.nan))[sb] if s.stop_loss.type == "atr" else np.nan
-            stop_dist = self._distance(s.stop_loss.type, float(s.stop_loss.value), ref_px, atr_stop)
+            level = np.nan
+            if s.stop_loss.type == "level":
+                arr = lvl_long if d > 0 else lvl_short
+                level = arr[sb] if arr is not None else np.nan
+                if np.isnan(level) or (d > 0 and level >= ref_px) or (d < 0 and level <= ref_px):
+                    counters["skipped_bad_stop_level"] += 1
+                    return
+                stop_dist = abs(ref_px - level)
+            else:
+                stop_dist = self._distance(s.stop_loss.type, float(s.stop_loss.value), ref_px, atr_stop)
             sz = s.sizing
             v = float(sz.value)
             if sz.type == "fixed_qty":
@@ -282,11 +306,16 @@ class Engine:
                        slippage_cost=abs(px - raw_price) * qty * (self.mult if not self.inverse else self.mult / raw_price ** 2),
                        contracts=[contract[i]] if contract[i] else [], first_entry_price=px)
             next_id += 1
+            entries_by_day[day_key[i]] = entries_by_day.get(day_key[i], 0) + 1
             lev = self.notional(qty, px) / eq
             max_lev = max(max_lev, lev)
             # protective levels from the actual fill price
-            sd = self._distance(s.stop_loss.type, float(s.stop_loss.value), px, atr_stop)
-            stop = px - d * sd if sd else np.nan
+            if s.stop_loss.type == "level":
+                sd = abs(px - level) or None
+                stop = level  # a gap through the level stops out on this bar's check
+            else:
+                sd = self._distance(s.stop_loss.type, float(s.stop_loss.value), px, atr_stop)
+                stop = px - d * sd if sd else np.nan
             atr_tp = atrs.get(s.take_profit.atr_period, np.full(n, np.nan))[sb] if s.take_profit.type == "atr" else np.nan
             if s.take_profit.type == "r_multiple":
                 tp = px + d * float(s.take_profit.value) * sd if sd else np.nan

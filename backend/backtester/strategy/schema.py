@@ -14,7 +14,9 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from ..timeframes import normalize
 
-IndicatorType = Literal["sma", "ema", "wma", "rsi", "macd", "bbands", "atr", "highest", "lowest", "roc", "stdev"]
+IndicatorType = Literal["sma", "ema", "wma", "rsi", "macd", "bbands", "atr", "highest", "lowest", "roc", "stdev", "session_range"]
+TimeZone = Literal["UTC", "Europe/London", "America/New_York", "Asia/Tokyo"]
+TimeField = Literal["hour", "minute", "weekday", "time_of_day"]
 PriceField = Literal["open", "high", "low", "close", "volume", "hl2", "hlc3"]
 
 INDICATOR_PARAMS: dict[str, dict[str, tuple[float, float, float]]] = {
@@ -30,10 +32,13 @@ INDICATOR_PARAMS: dict[str, dict[str, tuple[float, float, float]]] = {
     "lowest": {"period": (20, 1, 2000)},
     "roc": {"period": (10, 1, 2000)},
     "stdev": {"period": (20, 2, 2000)},
+    # high/low of the most recent COMPLETED window [start, end) (hours, in the indicator's tz)
+    "session_range": {"start": (0, 0, 24), "end": (7, 0, 24)},
 }
 INDICATOR_FIELDS: dict[str, list[str]] = {
     "macd": ["line", "signal", "hist"],
     "bbands": ["upper", "middle", "lower"],
+    "session_range": ["high", "low", "mid", "width"],
 }
 INTEGER_PARAMS = {"period", "fast", "slow", "signal"}
 ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,31}$")
@@ -46,6 +51,7 @@ class IndicatorSpec(BaseModel):
     source: PriceField = "close"
     params: dict[str, ParamValue] = Field(default_factory=dict)
     timeframe: str | None = Field(default=None, description="Optional higher timeframe; only completed higher-TF bars are used.")
+    tz: TimeZone = Field(default="UTC", description="Time zone for session_range hours (daylight saving handled).")
 
     @field_validator("id")
     @classmethod
@@ -96,12 +102,20 @@ class ValueOperand(BaseModel):
     value: float
 
 
+class TimeOperand(BaseModel):
+    """Clock time at the CLOSE of the bar (when the signal is evaluated; fills happen at that moment or later).
+    weekday: 0 = Monday ... 6 = Sunday. time_of_day: hours as a decimal (13.5 = 13:30)."""
+    type: Literal["time"] = "time"
+    field: TimeField = "hour"
+    tz: TimeZone = "UTC"
+
+
 class ParamOperand(BaseModel):
     type: Literal["param"] = "param"
     name: str
 
 
-Operand = Annotated[Union[IndicatorOperand, PriceOperand, ValueOperand, ParamOperand], Field(discriminator="type")]
+Operand = Annotated[Union[IndicatorOperand, PriceOperand, ValueOperand, ParamOperand, TimeOperand], Field(discriminator="type")]
 CompareOp = Literal[">", "<", ">=", "<=", "crosses_above", "crosses_below"]
 
 
@@ -134,9 +148,11 @@ Not.model_rebuild()
 
 
 class StopSpec(BaseModel):
-    type: Literal["none", "percent", "atr", "points", "ticks"] = "none"
+    type: Literal["none", "percent", "atr", "points", "ticks", "level"] = "none"
     value: ParamValue = 0
     atr_period: int = Field(default=14, ge=1, le=500)
+    long_level: str | None = Field(default=None, description="level stop: indicator for long stops, e.g. 'asia.low'")
+    short_level: str | None = Field(default=None, description="level stop: indicator for short stops, e.g. 'asia.high'")
 
 
 class TakeProfitSpec(BaseModel):
@@ -210,6 +226,8 @@ class Strategy(BaseModel):
     take_profit: TakeProfitSpec = Field(default_factory=TakeProfitSpec)
     trailing_stop: TrailingSpec = Field(default_factory=TrailingSpec)
     max_bars_in_trade: int | None = Field(default=None, ge=1, le=100000)
+    max_entries_per_day: int | None = Field(default=None, ge=1, le=100,
+                                            description="Cap on new entries per UTC calendar day.")
     reverse_on_opposite_entry: bool = Field(
         default=True, description="If both directions are enabled, an opposite entry signal closes and reverses.")
     sizing: Sizing = Field(default_factory=Sizing)
@@ -289,6 +307,21 @@ class Strategy(BaseModel):
         if self.direction in ("short", "both") and self.exit_short is None and not has_generic_exit and not (
                 self.direction == "both" and self.reverse_on_opposite_entry):
             raise ValueError("short trades have no exit (add an exit rule, stop, target, trailing stop or time exit)")
+        if self.stop_loss.type == "level":
+            need = []
+            if self.direction in ("long", "both"):
+                need.append(("long_level", self.stop_loss.long_level))
+            if self.direction in ("short", "both"):
+                need.append(("short_level", self.stop_loss.short_level))
+            for name, ref in need:
+                if not ref:
+                    raise ValueError(f"a level stop needs {name} (e.g. 'range.low')")
+                iid, _, fld = ref.partition(".")
+                if iid not in by_id:
+                    raise ValueError(f"level stop references unknown indicator '{iid}'")
+                fields = INDICATOR_FIELDS.get(by_id[iid].type)
+                if (fields and fld not in fields) or (not fields and fld):
+                    raise ValueError(f"level stop '{ref}': valid fields are {fields or 'none'}")
         if self.sizing.type == "risk_percent" and self.stop_loss.type == "none":
             raise ValueError("risk-percent sizing needs a stop loss to define the risk per unit")
         if self.take_profit.type == "r_multiple" and self.stop_loss.type == "none":
