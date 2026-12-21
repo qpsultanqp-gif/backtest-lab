@@ -34,7 +34,7 @@ function nearestBarTime(times: number[], t: number): number {
   return ans
 }
 
-export function PriceChart({ bars, trades }: { bars: { time: number; open: number; high: number; low: number; close: number }[]; trades: Trade[] }) {
+export function PriceChart({ bars, trades, markers: showMarkers = true }: { bars: { time: number; open: number; high: number; low: number; close: number }[]; trades: Trade[]; markers?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   useChart(ref, (chart) => {
     const s = chart.addSeries(CandlestickSeries, {
@@ -42,23 +42,23 @@ export function PriceChart({ bars, trades }: { bars: { time: number; open: numbe
       priceFormat: { type: 'price', precision: 4, minMove: 0.0001 },
     })
     s.setData(bars.map((b) => ({ ...b, time: b.time as UTCTimestamp })))
-    if (!bars.length) return
+    if (!bars.length || !showMarkers) return
     const times = bars.map((b) => b.time)
     const markers: SeriesMarker<Time>[] = []
     for (const t of trades.slice(0, 4000)) {
       const et = nearestBarTime(times, Date.parse(t.entry_time) / 1000)
       const long = t.direction === 'long'
       markers.push({ time: et as UTCTimestamp, position: long ? 'belowBar' : 'aboveBar', color: long ? '#22d3ee' : '#c084fc',
-        shape: long ? 'arrowUp' : 'arrowDown', text: `${long ? 'L' : 'S'}#${t.id}` })
+        shape: long ? 'arrowUp' : 'arrowDown', text: trades.length > 40 ? '' : (t as Trade & { leg?: number }).leg ? `L${(t as Trade & { leg?: number }).leg}` : `${long ? 'L' : 'S'}#${t.id}` })
       if (t.exit_time) {
         const xt = nearestBarTime(times, Date.parse(t.exit_time) / 1000)
         markers.push({ time: xt as UTCTimestamp, position: long ? 'aboveBar' : 'belowBar', color: t.net_pnl >= 0 ? '#4ade80' : '#fb7185',
-          shape: 'circle', text: `x${t.id}` })
+          shape: 'circle', text: trades.length > 40 ? '' : `x${t.id}` })
       }
     }
     markers.sort((a, b) => (a.time as number) - (b.time as number))
     createSeriesMarkers(s, markers)
-  }, [bars, trades])
+  }, [bars, trades, showMarkers])
   return <div ref={ref} className="chart-box" />
 }
 

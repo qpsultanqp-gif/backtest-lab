@@ -43,6 +43,16 @@ EXAMPLES = [
      "explain": "Short-term oversold dips inside an hourly uptrend, held for at most 16 bars (4 hours)."},
 ]
 
+EXAMPLES.append(
+    {"id": "zone_recovery", "title": "Zone recovery (hedged lot sequence)", "category": "Recovery / hedging", "level": "Advanced",
+     "markets": "Gold (XAUUSDT), FX-style perps", "timeframe": "15m",
+     "text": "Buy when price reaches the initial entry level and no recovery cycle is active. Go short when an open long position moves "
+             "against you by 200 points (the RecoveryGAP). Buy when an open short position moves back against you by 200 points. "
+             "Close all legs at the upper or lower TakeProfit, 200 points beyond the zone. Position size 0.01 lots, then 0.02 lots, "
+             "0.04 lots, 0.08 lots, 0.16 lots, 0.32 lots, 0.64 lots and 1.28 lots. Recovery gap is 200 points.",
+     "explain": "HIGH RISK. Each hedge leg doubles in size; most cycles close small wins, while a strong trend can produce one large loss. "
+                "Included so you can measure that risk, not as a recommendation."})
+
 GUIDE = {
     "structure": [
         "Write one rule per sentence. Start entries with 'Buy when…' / 'Go short when…' and exits with 'Exit long when…', 'Cover when…' or 'Exit when…'.",

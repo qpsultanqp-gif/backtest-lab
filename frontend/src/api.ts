@@ -57,7 +57,7 @@ export interface Trade {
   id: number; fold?: number; direction: string; entry_time: string; exit_time: string; entry_price: number; exit_price: number
   qty: number; contracts: string; rolls: number; entry_reason: string; exit_reason: string; initial_stop?: number | null
   initial_target?: number | null; bars_held: number; duration_hours: number; gross_pnl: number; fees: number; funding: number
-  slippage_cost: number; net_pnl: number; return_pct: number; mae: number; mfe: number
+  slippage_cost: number; net_pnl: number; return_pct: number; mae: number; mfe: number; cycle?: number; leg?: number; lots?: number
 }
 export interface Run {
   id: string; name: string; created_at: string; completed_at: string; synthetic_data: boolean
@@ -77,7 +77,14 @@ export interface Run {
   disclaimer: string
   insights?: Insight[]
   ai_explanation?: string
+  zone?: ZoneReport | null
 }
+export interface ZoneCycle { id: number; direction: string; entry_time: string; exit_time: string; duration_hours: number; legs: number
+  peak_gross_lots: number; peak_net_lots: number; worst_open_pnl: number; upper_line: number; lower_line: number; exit_reason: string
+  exit_price: number; gross_pnl: number; fees: number; funding: number; net_pnl: number; return_pct: number | null }
+export interface ZoneReport { settings: Record<string, any>; point_size: number; gap_price: number; tp_price: number; qty_per_leg: number[]; qty_unit: string
+  cycles: ZoneCycle[]; legs_histogram: Record<string, number>; reached_last_leg: number; worst_cycle: number | null; best_cycle: number | null
+  worst_open_pnl: number | null; peak_gross_lots: number; peak_net_lots: number; peak_notional_to_equity: number; min_equity: number; path_assumption: string }
 export interface RunSummary {
   id: string; name: string; created_at: string; instrument_id: string; symbol: string; timeframe: string
   first_bar: string; last_bar: string; source: string; synthetic: boolean; strategy_name: string

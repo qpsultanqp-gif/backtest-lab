@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { api, fmt, fmtDate, fmtPct, fmtPrice, sign, type Metrics, type Run, type Trade } from '../api'
+import { api, fmt, fmtDate, fmtPct, fmtPrice, sign, type Metrics, type Run, type Trade, type ZoneReport } from '../api'
 import { Icon } from './icons'
 import { LinesChart, PriceChart } from './Charts'
 import { InstrumentSpec, Warnings } from './common'
@@ -76,13 +76,13 @@ export function TradeLedger({ trades, csvHref, ccy }: { trades: Trade[]; csvHref
       <div className="scroll">
         <table className="t">
           <thead><tr>
-            <th>#</th>{trades.some((t) => t.fold) && <th>Fold</th>}<th>Side</th><th>Entry time</th><th className="num">Entry</th><th>Exit time</th><th className="num">Exit</th>
+            <th>#</th>{trades.some((t) => t.fold) && <th>Fold</th>}{trades.some((t) => t.cycle) && <><th>Cycle</th><th>Leg</th><th className="num">Lots</th></>}<th>Side</th><th>Entry time</th><th className="num">Entry</th><th>Exit time</th><th className="num">Exit</th>
             <th className="num">Size</th><th>Exit reason</th><th className="num">Gross P&L</th><th className="num">Fees</th><th className="num">Funding</th><th className="num">Net P&L</th><th className="num">Bars</th><th>Contracts</th>
           </tr></thead>
           <tbody>
             {list.slice(0, 2000).map((t) => (
               <tr key={`${t.fold ?? 0}-${t.id}`}>
-                <td>{t.id}</td>{trades.some((x) => x.fold) && <td>{t.fold}</td>}
+                <td>{t.id}</td>{trades.some((x) => x.fold) && <td>{t.fold}</td>}{trades.some((x) => x.cycle) && <><td>{t.cycle}</td><td>{t.leg}</td><td className="num">{t.lots}</td></>}
                 <td>{t.direction}</td><td className="small">{fmtDate(t.entry_time)}</td><td className="num">{fmtPrice(t.entry_price)}</td>
                 <td className="small">{fmtDate(t.exit_time)}</td><td className="num">{fmtPrice(t.exit_price)}</td><td className="num">{fmt(t.qty, t.qty % 1 ? 3 : 0)}</td>
                 <td className="small">{t.exit_reason.replaceAll('_', ' ')}</td>
@@ -142,7 +142,50 @@ function InsightsPanel({ run }: { run: Run }) {
   )
 }
 
+function ZonePanel({ z, ccy }: { z: ZoneReport; ccy: string }) {
+  const cyc = z.cycles
+  const tp = cyc.filter((c) => c.exit_reason === 'cycle_take_profit').length
+  const stopped = cyc.filter((c) => c.exit_reason === 'max_legs_stop').length
+  const maxCount = Math.max(1, ...Object.values(z.legs_histogram))
+  const [showAll, setShowAll] = useState(false)
+  const list = showAll ? cyc : [...cyc].sort((a, b) => a.net_pnl - b.net_pnl).slice(0, 15)
+  return (
+    <div className="panel">
+      <div className="panel-head"><h3 className="grow">Zone recovery cycles</h3>
+        <span className="muted small">gap {fmt(z.gap_price, 4)} · take profit {fmt(z.tp_price, 4)} in price · legs {z.qty_per_leg.map((q) => fmt(q, q % 1 ? 3 : 0)).join(' / ')} {z.qty_unit}</span></div>
+      <div className="grid4" style={{ marginBottom: 14 }}>
+        <div className="card"><div className="k">Cycles</div><div className="v">{cyc.length}</div><div className="small muted">{tp} take-profit · {stopped} stopped out</div></div>
+        <div className="card"><div className="k">Worst / best cycle</div><div className="v" style={{ fontSize: 17 }}><span className="neg">{fmt(z.worst_cycle)}</span> / <span className="pos">{fmt(z.best_cycle)}</span></div><div className="small muted">{ccy}</div></div>
+        <div className="card"><div className="k">Peak exposure</div><div className="v" style={{ fontSize: 17 }}>{fmt(z.peak_gross_lots, 2)} lots</div><div className="small muted">net {fmt(z.peak_net_lots, 2)} lots · {fmt(z.peak_notional_to_equity, 1)}x equity</div></div>
+        <div className="card"><div className="k">Lowest equity</div><div className="v" style={{ fontSize: 17 }}>{fmt(z.min_equity)}</div><div className="small muted">worst open loss {fmt(z.worst_open_pnl)}</div></div>
+      </div>
+      <h4 style={{ marginBottom: 8 }}>How many legs each cycle needed</h4>
+      <div className="stack" style={{ gap: 5, marginBottom: 14 }}>
+        {Object.entries(z.legs_histogram).map(([k, v]) => (
+          <div key={k} className="row" style={{ gap: 10, flexWrap: 'nowrap' }}>
+            <span className="small mono" style={{ width: 54 }}>{k} leg{k === '1' ? '' : 's'}</span>
+            <div style={{ flex: 1, background: '#0a1122', borderRadius: 6, height: 16, overflow: 'hidden' }}>
+              <div style={{ width: `${(v / maxCount) * 100}%`, height: '100%', background: Number(k) === z.qty_per_leg.length ? 'linear-gradient(90deg,#f43f5e,#fb7185)' : 'linear-gradient(90deg,#6d7cff,#22d3ee)' }} />
+            </div>
+            <span className="small num" style={{ width: 40 }}>{v}</span>
+          </div>))}
+      </div>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 6 }}><h4>{showAll ? 'All cycles' : '15 worst cycles'}</h4>
+        <button className="btn small ghost" onClick={() => setShowAll(!showAll)}>{showAll ? 'Show worst 15' : `Show all ${cyc.length}`}</button></div>
+      <div className="scroll" style={{ maxHeight: 360 }}><table className="t">
+        <thead><tr><th>#</th><th>Start</th><th>End</th><th className="num">Legs</th><th className="num">Peak lots</th><th>Outcome</th><th className="num">Fees</th><th className="num">Funding</th><th className="num">Net P&L</th></tr></thead>
+        <tbody>{list.map((c) => (
+          <tr key={c.id}><td>{c.id}</td><td className="small">{fmtDate(c.entry_time)}</td><td className="small">{fmtDate(c.exit_time)}</td><td className="num">{c.legs}</td>
+            <td className="num">{fmt(c.peak_gross_lots, 2)}</td><td className="small">{c.exit_reason.replaceAll('_', ' ')}</td><td className="num">{fmt(c.fees)}</td>
+            <td className="num">{fmt(c.funding)}</td><td className={`num ${sign(c.net_pnl)}`}>{fmt(c.net_pnl)}</td></tr>))}
+        </tbody></table></div>
+      <div className="muted small" style={{ marginTop: 8 }}>{z.path_assumption} Statistics above the charts count each cycle as one trade; the ledger lists every leg.</div>
+    </div>
+  )
+}
+
 export function Results({ run }: { run: Run }) {
+  const [markers, setMarkers] = useState(run.trades.length <= 60)
   const [tab, setTab] = useState<'overview' | 'trades' | 'report' | 'validation'>('overview')
   const m = run.metrics
   const ccy = run.execution_assumptions.account_currency
@@ -167,7 +210,7 @@ export function Results({ run }: { run: Run }) {
         <Card k="Max DD" v={fmtPct(m.max_drawdown_pct)} cls="neg" />
         <Card k="Sharpe" v={fmt(m.sharpe_ratio)} />
         <Card k="Profit factor" v={fmt(m.profit_factor)} />
-        <Card k="Trades" v={fmt(m.total_trades, 0)} />
+        <Card k={run.zone ? 'Cycles' : 'Trades'} v={fmt(m.total_trades, 0)} />
         <Card k="Win rate" v={fmtPct(m.win_rate_pct, 1)} />
       </div>
 
@@ -183,9 +226,12 @@ export function Results({ run }: { run: Run }) {
       {tab === 'overview' && (
         <>
           <InsightsPanel run={run} />
+          {run.zone && <ZonePanel z={run.zone} ccy={ccy} />}
           <div className="panel">
-            <div className="panel-head"><h3 className="grow">Price and trades</h3><span className="muted small">Executable prices of the contract traded · times UTC · ▲ long entry, ▼ short entry, ● exit</span></div>
-            <PriceChart bars={run.chart.bars} trades={run.trades} />
+            <div className="panel-head"><h3 className="grow">Price and trades</h3><span className="muted small">times UTC · ▲ long entry, ▼ short entry, ● exit</span>
+              <label className="check"><input type="checkbox" checked={markers} onChange={(e) => setMarkers(e.target.checked)} /> Trade markers</label></div>
+            <PriceChart bars={run.chart.bars} trades={run.trades} markers={markers} />
+            {!markers && run.trades.length > 60 && <div className="muted small">Markers are hidden by default for {run.trades.length} trades; tick “Trade markers” to show them.</div>}
             {run.chart.note && <div className="muted small">{run.chart.note}</div>}
           </div>
           <div className="grid2">

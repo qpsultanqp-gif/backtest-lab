@@ -370,10 +370,88 @@ def _cleanup(s: str) -> str:
     return s.strip(" ,;:-")
 
 
+ZONE_RE = re.compile(r"recovery\s*(?:gap|cycle|zone)|zone\s*recovery|recoverygap|hedge\s*trades?")
+
+
+def parse_zone(raw: str, t: str, timeframe: str, name: str | None, tick: float | None) -> ParseResult:
+    """Zone-recovery (hedged, sequence-sized) description -> zone_recovery strategy."""
+    assumptions: list[str] = []
+    errors: list[str] = []
+    num = r"(\d+(?:\.\d+)?)"
+    gap = None
+    for rx in (r"recovery\s*gap\D{0,25}?" + num + r"\s*points?", r"recoverygap\D{0,25}?" + num + r"\s*points?",
+               num + r"\s*points?\s*\(?\s*the\s*recovery\s*gap", r"gap\s*(?:is|of|=|:)\s*" + num + r"\s*points?",
+               r"against\s+you\s+by\s+" + num + r"\s*points?"):
+        m = re.search(rx, t)
+        if m:
+            gap = float(m.group(1))
+            break
+    if gap is None:
+        gap = 200.0
+        assumptions.append("No recovery gap found: using 200 points.")
+    lots = [float(x) for x in re.findall(num + r"\s*lots?\b", t)]
+    seq: list[float] = []
+    for x in lots:
+        if not seq or x != seq[-1]:
+            seq.append(x)
+    if not seq:
+        seq = [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28]
+        assumptions.append("No lot sequence found: using 0.01 doubling to 1.28 (8 legs).")
+    elif len(seq) == 1:
+        seq = [seq[0] * 2 ** k for k in range(8)]
+        assumptions.append(f"Only a starting size was given: doubling from {seq[0]:g} for 8 legs.")
+    tp = None
+    m = re.search(r"take\s*-?\s*profit\D{0,20}?" + num + r"\s*points?", t)
+    if m:
+        tp = float(m.group(1))
+    else:
+        tp = gap
+        assumptions.append(f"Take profit not given as a number: using {tp:g} points beyond each zone line "
+                           "(equal to the recovery gap). Change it under Zone recovery settings.")
+    tf = timeframe
+    mt = TF_RE.search(t)
+    if mt and _tf_from_words(mt.group("n") or mt.group("n2"), mt.group("u") or mt.group("u2")):
+        tf = _tf_from_words(mt.group("n") or mt.group("n2"), mt.group("u") or mt.group("u2"))
+    else:
+        assumptions.append(f"Timeframe not given: using the selected timeframe ({timeframe}). Levels are checked inside "
+                           "each bar, so a finer timeframe (1m-15m) gives a more accurate simulation.")
+    entry = None
+    m = re.search(r"entry\s*(?:level|price)\s*(?:of|at|is|=|:)?\s*" + num, t)
+    if m:
+        entry = float(m.group(1))
+    else:
+        assumptions.append("No initial entry price given: each cycle starts at the next bar's open, and a new cycle "
+                           "starts after the previous one closes ('no recovery cycle is active').")
+    first = "short" if re.match(r"\W*(?:sell|go short|short)\b", t) else "long"
+    assumptions.append("Points are converted with the instrument's tick size (1 point = 0.01 on XAUUSDT); check it matches "
+                       "your broker's point.")
+    assumptions.append("1 lot = 100 units (the usual XAUUSD contract: 100 oz), so 0.01 lots = 1 oz. Change 'units per lot' if your broker differs.")
+    assumptions.append(f"After the last leg ({seq[-1]:g} lots), if the next recovery trigger is hit, the whole cycle is closed at a loss. "
+                       "You can switch this to 'hold' in the settings.")
+    assumptions.append("All open legs close together when either TakeProfit level is reached.")
+    sd = {"name": name or "Zone recovery cycle", "source_text": raw, "timeframe": tf, "mode": "zone_recovery",
+          "direction": "both",
+          "zone_recovery": {"first_direction": first, "start": "price_level" if entry else "immediate", "entry_level": entry,
+                            "gap_points": gap, "take_profit_points": tp, "point_size": tick, "lot_sequence": seq[:20],
+                            "units_per_lot": 100, "after_max_legs": "close_cycle", "restart": True}}
+    if len(seq) > 20:
+        errors.append("The lot sequence has more than 20 legs; at most 20 are supported.")
+    try:
+        s = Strategy.model_validate(sd)
+    except ValidationError as e:
+        return ParseResult(ok=False, assumptions=assumptions,
+                           errors=[er.get("msg", str(er)).replace("Value error, ", "") for er in e.errors()])
+    if errors:
+        return ParseResult(ok=False, assumptions=assumptions, errors=errors)
+    return ParseResult(ok=True, strategy=s.model_dump(), readable=describe(s), assumptions=assumptions)
+
+
 def parse_strategy(text: str, timeframe: str = "1h", default_sizing: dict | None = None,
                    resolutions: dict[str, str] | None = None, name: str | None = None,
                    instrument_tick_size: float | None = None) -> ParseResult:
     resolutions = resolutions or {}
+    if ZONE_RE.search(_norm(text or "")):
+        return parse_zone(text, _norm(text), timeframe, name, instrument_tick_size)
     questions: list[Question] = []
     errors: list[str] = []
     raw = text or ""

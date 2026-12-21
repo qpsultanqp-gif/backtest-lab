@@ -59,9 +59,16 @@ def _run_once(md: MarketData, inst: Instrument, strategy: Strategy, cfg: Executi
     bars = md.bars
     if trade_end is not None:
         bars = bars[bars.index < trade_end]  # nothing after the window is even visible
-    sig = compute_signals(strategy, bars)
-    eng = Engine(inst, strategy, cfg).run(bars, sig, md.funding, trade_start, trade_end, capital)
-    trades = eng.trades
+    if strategy.mode == "zone_recovery":
+        from .zone import ZoneRecoveryEngine
+
+        eng, report = ZoneRecoveryEngine(inst, strategy, cfg).run(bars, md.funding, trade_start, trade_end, capital)
+        eng.zone = report
+        trades = report["cycles"]  # performance statistics are per CYCLE; legs are in the ledger
+    else:
+        sig = compute_signals(strategy, bars)
+        eng = Engine(inst, strategy, cfg).run(bars, sig, md.funding, trade_start, trade_end, capital)
+        trades = eng.trades
     m = compute_metrics(eng.equity, trades, eng.benchmark, eng.position,
                         capital if capital is not None else cfg.initial_capital,
                         periods_per_year(inst, cfg), cfg.risk_free_rate, (trade_start, trade_end))
@@ -127,6 +134,8 @@ def run_backtest(req: BacktestRequest, progress: ProgressFn = _noop, provider=No
         if ind.timeframe and to_delta(ind.timeframe) < to_delta(base.timeframe):
             raise ValueError(f"Indicator '{ind.id}' uses {ind.timeframe}, finer than the strategy timeframe {base.timeframe}.")
     warm = max([warmup_bars(i, base.timeframe) for i in base.indicators] + [1])
+    if base.mode == "zone_recovery":
+        warm = 1
     run_warnings = [w.model_dump() for w in md.meta.warnings]
     if len(md.bars) < warm + 20:
         raise DataUnavailable(f"Insufficient history: {len(md.bars)} bars, but the indicators need about {warm} bars "
@@ -136,6 +145,15 @@ def run_backtest(req: BacktestRequest, progress: ProgressFn = _noop, provider=No
 
     progress("Running backtest", 0.5)
     eng, metrics = _run_once(md, inst, base, req.execution)
+    if base.mode == "zone_recovery":
+        z = eng.zone
+        run_warnings.insert(0, {"code": "zone_recovery_risk", "severity": "warning", "message":
+            f"Zone recovery increases exposure with every leg (up to {z['peak_gross_lots']:g} lots open at once in this test). "
+            "A strong trend can close many winning cycles' gains in one losing cycle. Margin calls and liquidation are not "
+            "modelled, so a real account could be stopped out earlier than shown."})
+        if z["reached_last_leg"]:
+            run_warnings.append({"code": "zone_last_leg", "severity": "warning",
+                                 "message": f"{z['reached_last_leg']} cycle(s) used every leg of the lot sequence."})
     for k, v in eng.counters.items():
         if k.startswith("skipped") and v:
             run_warnings.append({"code": k, "severity": "warning", "message": {
@@ -151,7 +169,7 @@ def run_backtest(req: BacktestRequest, progress: ProgressFn = _noop, provider=No
         run_warnings.append({"code": "high_leverage", "severity": "warning",
                              "message": f"Peak position notional reached {eng.max_leverage_used:.1f}x equity. Margin calls and "
                                         "liquidation are NOT modelled."})
-    if metrics.get("total_trades", 0) < 30:
+    if metrics.get("total_trades", 0) < 30 and base.mode != "zone_recovery":
         run_warnings.append({"code": "few_trades", "severity": "info",
                              "message": f"Only {metrics.get('total_trades', 0)} trades: the statistics have wide uncertainty."})
     for w in eng.warnings:
@@ -213,6 +231,7 @@ def run_backtest(req: BacktestRequest, progress: ProgressFn = _noop, provider=No
         "benchmark": _downsample_series(eng.benchmark),
         "chart": {"bars": chart, "note": chart_note},
         "validation": validation,
+        "zone": eng.zone,
         "disclaimer": "Hypothetical backtest. Data quality, costs and fill assumptions materially affect outcomes. "
                       "Past performance does not predict future results. Not investment advice.",
     }

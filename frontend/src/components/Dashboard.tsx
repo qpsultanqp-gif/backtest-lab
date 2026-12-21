@@ -61,9 +61,10 @@ export function Dashboard({ go, settings }: { go: (p: string) => void; settings:
     const c = () => api.crypto().then(setCrypto).catch((e) => setCrypto({ ok: false, items: [], error: e.message }))
     const s = () => api.stocks().then(setStocks).catch((e) => setStocks({ ok: false, items: [], error: e.message }))
     const n = () => api.news().then(setNews).catch(() => {})
-    c(); s(); n(); api.runs().then(setRuns).catch(() => {})
-    const t1 = setInterval(c, 10000), t2 = setInterval(s, 60000), t3 = setInterval(n, 180000), t4 = setInterval(() => setNow(new Date()), 15000)
-    return () => { clearInterval(t1); clearInterval(t2); clearInterval(t3); clearInterval(t4) }
+    const r = () => api.runs().then(setRuns).catch(() => {})
+    c(); s(); n(); r()
+    const t1 = setInterval(c, 10000), t2 = setInterval(s, 60000), t3 = setInterval(n, 180000), t4 = setInterval(() => setNow(new Date()), 15000), t5 = setInterval(r, 20000)
+    return () => { clearInterval(t1); clearInterval(t2); clearInterval(t3); clearInterval(t4); clearInterval(t5) }
   }, [settings])
 
   const last = runs[0]
@@ -88,7 +89,7 @@ export function Dashboard({ go, settings }: { go: (p: string) => void; settings:
         <div className="card"><div className="k">Saved runs</div><div className="v">{runs.length}</div></div>
         <div className="card"><div className="k">Last run</div><div className={`v ${sign(last?.metrics?.total_return_pct)}`} style={{ fontSize: 17 }}>{last ? `${fmtPct(last.metrics.total_return_pct)} · ${last.symbol}` : '—'}</div></div>
         <div className="card"><div className="k">Data connections</div><div className="row" style={{ marginTop: 8, gap: 6 }}>
-          {keyPill(crypto?.ok, 'Binance')}{keyPill(settings?.twelvedata_api_key.set, 'Stocks')}{keyPill(settings?.finnhub_api_key.set, 'News')}</div></div>
+          {keyPill(crypto?.ok, 'Binance')}{keyPill(settings?.twelvedata_api_key.set || settings?.finnhub_api_key.set, 'Stock quotes')}{keyPill(settings?.twelvedata_api_key.set, 'Stock history')}{keyPill(settings?.finnhub_api_key.set, 'News')}</div></div>
         <div className="card"><div className="k">AI assistant</div><div className="row" style={{ marginTop: 8 }}>
           {settings?.anthropic_api_key.set ? <span className="pill"><span className="dot on" />Enabled</span> : <button className="btn small" onClick={() => go('settings')}><Icon.spark /> Enable in Settings</button>}</div></div>
       </div>

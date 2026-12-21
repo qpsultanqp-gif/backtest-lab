@@ -117,9 +117,17 @@ def run_native(srv: Server) -> bool:
                                    background_color="#070b16", maximized=True, text_select=True)
 
     def boot():
+        try:  # open full screen (maximized); some WebView2 builds ignore the create-time flag
+            window.maximize()
+        except Exception:
+            pass
         ok = srv.start()
         if ok:
             window.load_url(srv.url)
+            try:
+                window.maximize()
+            except Exception:
+                pass
         else:
             window.load_html("<body style='background:#070b16;color:#fda4af;font-family:Segoe UI;padding:40px'>"
                              "<h2>Backtest Lab could not start its local server.</h2><p>See backtest-lab.log in "

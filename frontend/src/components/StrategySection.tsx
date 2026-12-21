@@ -20,6 +20,7 @@ export const defaultSizing = (inst: Instrument | null) =>
     ? { type: 'fixed_qty', value: 1 } : { type: 'percent_equity', value: 100 }
 
 const RULE_ROWS: [string, string][] = [
+  ['mode', 'Mode'],
   ['timeframe', 'Timeframe'], ['direction', 'Direction'], ['entry_long', 'Long entry'], ['exit_long', 'Long exit'],
   ['entry_short', 'Short entry'], ['exit_short', 'Short exit'], ['stop_loss', 'Stop loss'], ['take_profit', 'Take profit'],
   ['trailing_stop', 'Trailing stop'], ['time_exit', 'Time exit'], ['sizing', 'Position sizing'], ['reversal', 'Opposite signal'],

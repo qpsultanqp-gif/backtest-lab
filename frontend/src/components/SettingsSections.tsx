@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { Execution, Instrument, Strategy, Validation } from '../api'
 
 export function defaultExecution(inst: Instrument | null): Execution {
@@ -105,6 +106,7 @@ export function RiskSection({ strategy, onChange }: { strategy: Strategy; onChan
 }
 
 export function ValidationSection({ v, setV, strategy }: { v: Validation; setV: (v: Validation) => void; strategy: Strategy | null }) {
+  if (strategy?.mode === 'zone_recovery') v = { ...v, grid: {} }
   const params = Object.keys(strategy?.parameters ?? {})
   const u = (patch: Partial<Validation>) => setV({ ...v, ...patch })
   const combos = Object.values(v.grid).reduce((a, x) => a * Math.max(1, x.length), 1)
@@ -156,6 +158,53 @@ export function ValidationSection({ v, setV, strategy }: { v: Validation; setV: 
           </div>
         </>
       )}
+    </div>
+  )
+}
+
+export function ZoneSection({ strategy, onChange, inst }: { strategy: Strategy; onChange: (s: Strategy) => void; inst: Instrument | null }) {
+  const z = strategy.zone_recovery ?? {}
+  const set = (patch: Record<string, unknown>) => onChange({ ...strategy, zone_recovery: { ...z, ...patch } })
+  const ps = z.point_size ?? inst?.tick_size ?? 0.01
+  const mult = inst?.contract_multiplier ?? 1
+  const seq: number[] = z.lot_sequence ?? []
+  const unit = inst?.qty_unit ?? 'units'
+  const [seqText, setSeqText] = useState(seq.join(', '))
+  useEffect(() => { setSeqText((z.lot_sequence ?? []).join(', ')) }, [z.lot_sequence])
+  const num = (k: string) => (e: React.ChangeEvent<HTMLInputElement>) => set({ [k]: e.target.value === '' ? null : Number(e.target.value) })
+  const total = seq.reduce((a, b) => a + b, 0)
+  return (
+    <div className="stack">
+      <div className="grid4">
+        <label className="f">First leg<select value={z.first_direction} onChange={(e) => set({ first_direction: e.target.value })}><option value="long">Buy (long)</option><option value="short">Sell (short)</option></select></label>
+        <label className="f">Cycle start
+          <select value={z.start} onChange={(e) => set({ start: e.target.value })}>
+            <option value="immediate">Next bar open, restart after each cycle</option>
+            <option value="price_level">When price reaches an entry level</option>
+          </select></label>
+        <label className="f">Initial entry level<input type="number" step="any" disabled={z.start !== 'price_level'} value={z.entry_level ?? ''} onChange={num('entry_level')} placeholder="price" /></label>
+        <label className="f">After the last leg
+          <select value={z.after_max_legs} onChange={(e) => set({ after_max_legs: e.target.value })}>
+            <option value="close_cycle">Close the cycle at the next trigger (stop-out)</option>
+            <option value="hold">Hold legs until a take-profit</option>
+          </select></label>
+        <label className="f">Recovery gap (points)<input type="number" min={0} step="any" value={z.gap_points} onChange={num('gap_points')} />
+          <span className="hint">= {(z.gap_points * ps).toLocaleString()} in price</span></label>
+        <label className="f">Take profit (points beyond the zone)<input type="number" min={0} step="any" value={z.take_profit_points} onChange={num('take_profit_points')} />
+          <span className="hint">= {(z.take_profit_points * ps).toLocaleString()} in price</span></label>
+        <label className="f">Point size (price per point)<input type="number" min={0} step="any" value={z.point_size ?? ''} placeholder={String(inst?.tick_size ?? 0.01)} onChange={num('point_size')} />
+          <span className="hint">MT5 gold usually 0.01</span></label>
+        <label className="f">Units per lot<input type="number" min={0} step="any" value={z.units_per_lot} onChange={num('units_per_lot')} />
+          <span className="hint">XAUUSD: 100 oz per lot</span></label>
+      </div>
+      <label className="f">Lot sequence (one value per leg, comma-separated)
+        <input value={seqText} onChange={(e) => setSeqText(e.target.value)} onBlur={() => {
+          const v = seqText.split(',').map((x) => Number(x.trim())).filter((x) => Number.isFinite(x) && x > 0)
+          if (v.length) set({ lot_sequence: v })
+        }} />
+        <span className="hint">{seq.length} legs · first leg {(seq[0] * z.units_per_lot / mult).toLocaleString()} {unit} · all legs open = {total.toLocaleString()} lots ({(total * z.units_per_lot / mult).toLocaleString()} {unit})</span>
+      </label>
+      <div className="note warning small"><strong>High-risk structure.</strong> Each hedge leg is larger than the last, so exposure grows quickly in a trending market. The report shows every cycle, how deep it went, and the worst loss. Margin calls and liquidation are not modelled.</div>
     </div>
   )
 }

@@ -83,6 +83,7 @@ class EngineResult(BaseModel):
     account_currency: str
     max_leverage_used: float
     funding_total: float
+    zone: dict | None = None
 
 
 def _round_qty(q: float, step: float | None) -> float:

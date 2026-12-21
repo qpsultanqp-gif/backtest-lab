@@ -158,8 +158,43 @@ class Sizing(BaseModel):
                                 description="Cap on position notional / equity for percent_equity and risk_percent sizing.")
 
 
+class ZoneRecoveryConfig(BaseModel):
+    """Hedged zone-recovery (martingale-style) cycle. Distances are in instrument POINTS (point_size each)."""
+    first_direction: Literal["long", "short"] = "long"
+    start: Literal["immediate", "price_level"] = Field(
+        default="immediate", description="immediate: open leg 1 at the next bar open (and again after each cycle); "
+                                          "price_level: open leg 1 when price reaches entry_level")
+    entry_level: float | None = Field(default=None, gt=0)
+    gap_points: float = Field(default=200, gt=0, description="RecoveryGAP between the long line and the short line")
+    take_profit_points: float = Field(default=200, gt=0, description="Distance beyond each zone line where the whole cycle closes")
+    point_size: float | None = Field(default=None, gt=0, description="Price value of 1 point; default = instrument tick size")
+    lot_sequence: list[float] = Field(default_factory=lambda: [0.01, 0.02, 0.04, 0.08, 0.16, 0.32, 0.64, 1.28],
+                                      min_length=1, max_length=20)
+    units_per_lot: float = Field(default=100, gt=0, description="Underlying units in 1 lot (e.g. 100 oz for XAUUSD)")
+    after_max_legs: Literal["close_cycle", "hold"] = Field(
+        default="close_cycle", description="When the trigger for a leg beyond the sequence is hit: close the whole "
+                                           "cycle at that price, or hold the legs until a take-profit or the end")
+    restart: bool = True
+    max_cycles: int | None = Field(default=None, ge=1, le=100000)
+
+    @field_validator("lot_sequence")
+    @classmethod
+    def _lots(cls, v: list[float]) -> list[float]:
+        if any(x <= 0 for x in v):
+            raise ValueError("every lot size must be positive")
+        return v
+
+    @model_validator(mode="after")
+    def _start(self) -> "ZoneRecoveryConfig":
+        if self.start == "price_level" and self.entry_level is None:
+            raise ValueError("price_level start needs an entry_level")
+        return self
+
+
 class Strategy(BaseModel):
     schema_version: Literal[1] = 1
+    mode: Literal["rules", "zone_recovery"] = "rules"
+    zone_recovery: ZoneRecoveryConfig | None = None
     name: str = Field(default="Untitled strategy", max_length=120)
     description: str = Field(default="", max_length=4000)
     source_text: str = Field(default="", max_length=8000)
@@ -194,6 +229,11 @@ class Strategy(BaseModel):
 
     @model_validator(mode="after")
     def _validate_refs(self) -> "Strategy":
+        if self.mode == "zone_recovery":
+            if self.zone_recovery is None:
+                raise ValueError("zone_recovery mode needs zone_recovery settings")
+            self.direction = "both"
+            return self
         ids = [i.id for i in self.indicators]
         if len(ids) != len(set(ids)):
             raise ValueError("indicator ids must be unique")

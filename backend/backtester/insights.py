@@ -13,7 +13,8 @@ def run_insights(run: dict) -> list[dict]:
     def add(level: str, title: str, text: str):
         out.append({"level": level, "title": title, "text": text})
 
-    trades = run.get("trades", [])
+    zone = run.get("zone")
+    trades = zone["cycles"] if zone else run.get("trades", [])
     n = _n(m.get("total_trades"))
     ccy = run.get("execution_assumptions", {}).get("account_currency", "")
     if run.get("synthetic_data"):
@@ -21,6 +22,19 @@ def run_insights(run: dict) -> list[dict]:
     if n == 0:
         add("warn", "No trades", "The rules never triggered in this period. Check the conditions, the timeframe and the date range.")
         return out
+    if zone:
+        nl = len(zone.get("qty_per_leg", []))
+        last = zone.get("reached_last_leg", 0)
+        worst = zone.get("worst_cycle")
+        wins = [c["net_pnl"] for c in trades if c["net_pnl"] > 0]
+        avgw = sum(wins) / len(wins) if wins else 0
+        add("warn" if last else "info", "Cycle depth", f"{int(n)} cycles; {last} reached all {nl} legs. Legs used: "
+            + ", ".join(f"{k} legs x{v}" for k, v in zone.get("legs_histogram", {}).items() if v) + ".")
+        if worst is not None and worst < 0 and avgw > 0:
+            add("warn", "Worst cycle vs typical win", f"The worst cycle lost {abs(worst):,.2f} {ccy}, about {abs(worst) / avgw:,.0f}x "
+                "an average winning cycle. This is the typical risk of sequence-sized recovery systems.")
+        add("info", "Peak exposure", f"Up to {zone.get('peak_gross_lots', 0):g} lots open at once (net {zone.get('peak_net_lots', 0):g} lots); "
+            f"peak open notional {zone.get('peak_notional_to_equity', 0):.1f}x equity; lowest equity {zone.get('min_equity', 0):,.2f} {ccy}.")
     if n < 30:
         add("warn", "Small sample", f"Only {int(n)} trades. Win rate and profit factor can change a lot with a few more trades; "
                                      "test a longer period or other markets before drawing conclusions.")

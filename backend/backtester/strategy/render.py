@@ -45,7 +45,36 @@ def condition_text(c, s: Strategy) -> str:
     return "?"
 
 
+def describe_zone(s: Strategy) -> dict[str, str]:
+    z = s.zone_recovery
+    ps = f"{z.point_size:g}" if z.point_size else "instrument tick size"
+    seq = " → ".join(f"{x:g}" for x in z.lot_sequence)
+    first = "Buy" if z.first_direction == "long" else "Sell short"
+    start = (f"{first} at the next bar open (cycle restarts after each close)" if z.start == "immediate"
+             else f"{first} when price reaches {z.entry_level:g}")
+    return {
+        "mode": "Zone recovery (hedged cycle)",
+        "timeframe": s.timeframe,
+        "direction": "Long and short (both legs can be open at once)",
+        "entry_long": start if z.first_direction == "long" else f"Buy when an open short moves {z.gap_points:g} points against it (back to the upper line)",
+        "entry_short": (f"Go short when an open long moves {z.gap_points:g} points against it (the RecoveryGAP)"
+                        if z.first_direction == "long" else start),
+        "exit_long": f"Close ALL legs when price reaches the upper TakeProfit ({z.take_profit_points:g} points above the upper line)",
+        "exit_short": f"Close ALL legs when price reaches the lower TakeProfit ({z.take_profit_points:g} points below the lower line)",
+        "stop_loss": ("After the last leg, close the whole cycle if the next recovery trigger is hit"
+                      if z.after_max_legs == "close_cycle" else "None - after the last leg, hold until a take-profit or the end of data"),
+        "take_profit": f"{z.take_profit_points:g} points beyond the zone (1 point = {ps})",
+        "sizing": f"Lots per leg: {seq} (1 lot = {z.units_per_lot:g} units)",
+        "time_exit": "none",
+        "indicators": "none",
+        "reversal": "n/a",
+        "trailing_stop": "none",
+    }
+
+
 def describe(s: Strategy) -> dict[str, str]:
+    if s.mode == "zone_recovery" and s.zone_recovery:
+        return describe_zone(s)
     def stop(sp, kind):
         if sp.type == "none":
             return "none"

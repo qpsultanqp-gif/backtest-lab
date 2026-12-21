@@ -7,8 +7,8 @@ import { About, Library, SettingsPage } from './components/LibrarySettingsAbout'
 import { MarketSection } from './components/MarketSection'
 import { Results } from './components/Results'
 import { RunsPage } from './components/RunsPage'
-import { defaultExecution, ExecutionSection, RiskSection, ValidationSection } from './components/SettingsSections'
-import { StrategySection } from './components/StrategySection'
+import { defaultExecution, ExecutionSection, RiskSection, ValidationSection, ZoneSection } from './components/SettingsSections'
+import { defaultSizing, StrategySection } from './components/StrategySection'
 
 type Page = 'dashboard' | 'backtest' | 'results' | 'library' | 'runs' | 'data' | 'settings' | 'about'
 
@@ -118,6 +118,14 @@ export default function App() {
     if (inst?.synthetic && dsPick) { patch.start = dsPick.first_bar.slice(0, 10); patch.end = '2025-01-01' }
     setData((d) => ({ ...d, ...patch }))
     setExec(defaultExecution(inst ?? null))
+    // position size chosen by default follows the newly selected market (explicit sizes are kept)
+    const prev = list.find((i) => i.id === instrumentId) ?? null
+    if (strategy && strategy.mode !== 'zone_recovery' && inst) {
+      const a = defaultSizing(prev), b = defaultSizing(inst), cur = strategy.sizing ?? {}
+      if (cur.type === a.type && Number(cur.value) === a.value && (a.type !== b.type || a.value !== b.value)) {
+        api.validate({ ...strategy, sizing: { ...cur, ...b } }).then((v) => { if (v.ok) { setStrategy(v.strategy!, v.readable); setConfirmed(false) } })
+      }
+    }
   }
 
   const setStrategy = (s: Strategy | null, r?: Record<string, string> | null) => { setStrategyState(s); setReadable(r ?? null) }
@@ -213,7 +221,9 @@ export default function App() {
                 aiEnabled={!!userSettings?.anthropic_api_key.set} inject={inject} />
             </Step>
             <Step n={3} title="Execution, costs & risk">
-              {strategy && <><h4 style={{ marginBottom: 8 }}>Position sizing &amp; exits</h4><RiskSection strategy={strategy} onChange={changeRisk} />
+              {strategy?.mode === 'zone_recovery' && <><h4 style={{ marginBottom: 8 }}>Zone recovery settings</h4><ZoneSection strategy={strategy} onChange={changeRisk} inst={instrument} />
+                {riskErr && <div className="note error" style={{ marginTop: 8 }}>{riskErr}</div>}<div style={{ height: 16 }} /></>}
+              {strategy && strategy.mode !== 'zone_recovery' && <><h4 style={{ marginBottom: 8 }}>Position sizing &amp; exits</h4><RiskSection strategy={strategy} onChange={changeRisk} />
                 {riskErr && <div className="note error" style={{ marginTop: 8 }}>{riskErr}</div>}<div style={{ height: 16 }} /></>}
               <h4 style={{ marginBottom: 8 }}>Execution &amp; costs</h4>
               <ExecutionSection exec={exec} setExec={setExec} inst={instrument} />
