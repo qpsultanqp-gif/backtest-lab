@@ -423,8 +423,13 @@ def parse_zone(raw: str, t: str, timeframe: str, name: str | None, tick: float |
         assumptions.append("No initial entry price given: each cycle starts at the next bar's open, and a new cycle "
                            "starts after the previous one closes ('no recovery cycle is active').")
     first = "short" if re.match(r"\W*(?:sell|go short|short)\b", t) else "long"
-    assumptions.append("Points are converted with the instrument's tick size (1 point = 0.01 on XAUUSDT); check it matches "
-                       "your broker's point.")
+    ps = None
+    mps = re.search(r"(?:1\s*point|point\s*size)\s*(?:is|=|:)?\s*" + num, t)
+    if mps:
+        ps = float(mps.group(1))
+    else:
+        assumptions.append("1 point = the selected instrument's tick size (0.01 on XAUUSDT, 0.10 on COMEX GC). "
+                           "It follows the instrument you pick; set 'Point size' to fix it to your broker's point.")
     assumptions.append("1 lot = 100 units (the usual XAUUSD contract: 100 oz), so 0.01 lots = 1 oz. Change 'units per lot' if your broker differs.")
     assumptions.append(f"After the last leg ({seq[-1]:g} lots), if the next recovery trigger is hit, the whole cycle is closed at a loss. "
                        "You can switch this to 'hold' in the settings.")
@@ -432,7 +437,7 @@ def parse_zone(raw: str, t: str, timeframe: str, name: str | None, tick: float |
     sd = {"name": name or "Zone recovery cycle", "source_text": raw, "timeframe": tf, "mode": "zone_recovery",
           "direction": "both",
           "zone_recovery": {"first_direction": first, "start": "price_level" if entry else "immediate", "entry_level": entry,
-                            "gap_points": gap, "take_profit_points": tp, "point_size": tick, "lot_sequence": seq[:20],
+                            "gap_points": gap, "take_profit_points": tp, "point_size": ps, "lot_sequence": seq[:20],
                             "units_per_lot": 100, "after_max_legs": "close_cycle", "restart": True}}
     if len(seq) > 20:
         errors.append("The lot sequence has more than 20 legs; at most 20 are supported.")

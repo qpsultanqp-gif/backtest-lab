@@ -120,3 +120,12 @@ def test_user_strategy_parses_and_runs_end_to_end():
     assert run["zone"]["cycles"] and run["metrics"]["total_trades"] == len(run["zone"]["cycles"])
     assert any(w["code"] == "zone_recovery_risk" for w in run["warnings"])
     assert sum(c["net_pnl"] for c in run["zone"]["cycles"]) == pytest.approx(run["metrics"]["net_profit"], abs=1e-6)
+
+
+def test_zone_parse_point_size_follows_instrument():
+    text = "Buy when price reaches the initial entry level. Go short when an open long moves against you by 200 points (the RecoveryGAP). Position size 0.01 lots then 0.02, 0.04."
+    s = parse_strategy(text, "15m", None, None, "z", 0.1).strategy
+    assert s["mode"] == "zone_recovery"
+    assert s["zone_recovery"]["point_size"] is None  # engine uses the selected instrument's tick
+    s2 = parse_strategy(text + " 1 point = 0.01", "15m", None, None, "z", 0.1).strategy
+    assert s2["zone_recovery"]["point_size"] == 0.01

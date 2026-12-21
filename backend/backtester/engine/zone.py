@@ -299,6 +299,13 @@ class ZoneRecoveryEngine:
             netpos[i] = sum(l.d * l.qty for l in cyc.legs) if cyc else 0.0
             prev_close = C[i]
 
+        traded = win.copy()
+        big = int(((H - L) >= self.gap)[traded].sum()) if traded.any() else 0
+        big_share = big / max(1, int(traded.sum()))
+        if big_share > 0.2:
+            self.warnings.append(f"{big_share * 100:.0f}% of bars move more than the recovery gap ({self.gap:g}) within one bar, so several "
+                                 "levels often fire inside a single bar and their order is assumed. Results on this timeframe are "
+                                 "approximate: re-run on 1m bars to check them.")
         if path_note_needed:
             self.warnings.append("Some bars triggered more than one zone level. Their order inside a bar is assumed "
                                  "(open->low->high->close on up bars); use a finer timeframe to reduce this uncertainty.")
@@ -327,6 +334,7 @@ class ZoneRecoveryEngine:
             "peak_net_lots": max((c["peak_net_lots"] for c in cycles_done), default=0),
             "peak_notional_to_equity": max_lev,
             "min_equity": min_equity,
+            "bars_wider_than_gap_pct": big_share * 100,
             "path_assumption": "Intrabar order assumed open->low->high->close (up bar) / open->high->low->close (down bar).",
         }
         res = EngineResult(trades=leg_rows, equity=eq, position=pd.Series(netpos, index=idx), benchmark=bench,

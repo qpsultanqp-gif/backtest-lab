@@ -116,18 +116,33 @@ def run_native(srv: Server) -> bool:
     window = webview.create_window(WINDOW_TITLE, html=SPLASH, width=1480, height=940, min_size=(1100, 700),
                                    background_color="#070b16", maximized=True, text_select=True)
 
-    def boot():
-        try:  # open full screen (maximized); some WebView2 builds ignore the create-time flag
-            window.maximize()
-        except Exception:
-            pass
-        ok = srv.start()
-        if ok:
-            window.load_url(srv.url)
+    def maximize_native() -> None:
+        """Maximize via the Win32 API (pywebview's flag is ignored by some WebView2/DPI setups)."""
+        if sys.platform != "win32":
             try:
                 window.maximize()
             except Exception:
-                pass
+                print("maximize failed:", traceback.format_exc(), flush=True)
+            return
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        for _ in range(40):
+            hwnd = user32.FindWindowW(None, WINDOW_TITLE)
+            if hwnd:
+                user32.ShowWindow(hwnd, 3)  # SW_MAXIMIZE
+                print("window maximized", flush=True)
+                return
+            time.sleep(0.25)
+        print("maximize: window handle not found", flush=True)
+
+    def boot():
+        maximize_native()
+        ok = srv.start()
+        if ok:
+            window.load_url(srv.url)
+            time.sleep(0.5)
+            maximize_native()
         else:
             window.load_html("<body style='background:#070b16;color:#fda4af;font-family:Segoe UI;padding:40px'>"
                              "<h2>Backtest Lab could not start its local server.</h2><p>See backtest-lab.log in "

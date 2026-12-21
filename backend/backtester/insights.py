@@ -33,6 +33,16 @@ def run_insights(run: dict) -> list[dict]:
         if worst is not None and worst < 0 and avgw > 0:
             add("warn", "Worst cycle vs typical win", f"The worst cycle lost {abs(worst):,.2f} {ccy}, about {abs(worst) / avgw:,.0f}x "
                 "an average winning cycle. This is the typical risk of sequence-sized recovery systems.")
+        one = [c for c in trades if c.get("legs") == 1 and c.get("exit_reason") == "cycle_take_profit"]
+        if one:
+            g = sum(c["gross_pnl"] for c in one) / len(one)
+            cost = sum(c["fees"] + c.get("slippage_cost", 0) for c in one) / len(one)
+            if cost >= g > 0:
+                add("warn", "Take profit smaller than costs", f"A 1-leg cycle that reaches take profit gains {g:,.2f} {ccy} on average but pays "
+                    f"{cost:,.2f} {ccy} in fees and slippage, so even winning cycles lose. Lower costs or a wider gap/take profit change this.")
+        if zone.get("bars_wider_than_gap_pct", 0) > 20:
+            add("warn", "Timeframe too coarse for the gap", f"{zone['bars_wider_than_gap_pct']:.0f}% of bars are wider than the recovery gap. "
+                "Re-run on 1m bars for a more reliable result.")
         add("info", "Peak exposure", f"Up to {zone.get('peak_gross_lots', 0):g} lots open at once (net {zone.get('peak_net_lots', 0):g} lots); "
             f"peak open notional {zone.get('peak_notional_to_equity', 0):.1f}x equity; lowest equity {zone.get('min_equity', 0):,.2f} {ccy}.")
     if n < 30:

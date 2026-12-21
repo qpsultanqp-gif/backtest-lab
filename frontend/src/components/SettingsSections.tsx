@@ -193,7 +193,7 @@ export function ZoneSection({ strategy, onChange, inst }: { strategy: Strategy; 
         <label className="f">Take profit (points beyond the zone)<input type="number" min={0} step="any" value={z.take_profit_points} onChange={num('take_profit_points')} />
           <span className="hint">= {(z.take_profit_points * ps).toLocaleString()} in price</span></label>
         <label className="f">Point size (price per point)<input type="number" min={0} step="any" value={z.point_size ?? ''} placeholder={String(inst?.tick_size ?? 0.01)} onChange={num('point_size')} />
-          <span className="hint">MT5 gold usually 0.01</span></label>
+          <span className="hint">{z.point_size ? 'fixed' : `follows instrument (${inst?.tick_size ?? 0.01})`} · MT5 gold usually 0.01</span></label>
         <label className="f">Units per lot<input type="number" min={0} step="any" value={z.units_per_lot} onChange={num('units_per_lot')} />
           <span className="hint">XAUUSD: 100 oz per lot</span></label>
       </div>
