@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { fmt, fmtDate, fmtPct, fmtPrice, sign, type Metrics, type Run, type Trade } from '../api'
+import { api, fmt, fmtDate, fmtPct, fmtPrice, sign, type Metrics, type Run, type Trade } from '../api'
+import { Icon } from './icons'
 import { LinesChart, PriceChart } from './Charts'
 import { InstrumentSpec, Warnings } from './common'
 import { CoverageBox } from './MarketSection'
@@ -99,6 +100,48 @@ export function TradeLedger({ trades, csvHref, ccy }: { trades: Trade[]; csvHref
   )
 }
 
+function inline(s: string): React.ReactNode[] {
+  return s.split(/(\*\*[^*]+\*\*)/g).map((part, i) => part.startsWith('**') && part.endsWith('**') ? <b key={i}>{part.slice(2, -2)}</b> : part)
+}
+
+export function Markdown({ text }: { text: string }) {
+  const out: React.ReactNode[] = []
+  let list: string[] = []
+  const flush = () => { if (list.length) { out.push(<ul key={out.length}>{list.map((l, i) => <li key={i}>{inline(l)}</li>)}</ul>); list = [] } }
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (/^[-*•]\s+/.test(line)) { list.push(line.replace(/^[-*•]\s+/, '')); continue }
+    if (/^\d+[.)]\s+/.test(line) && !line.startsWith('#')) { list.push(line.replace(/^\d+[.)]\s+/, '')); continue }
+    flush()
+    if (!line) continue
+    if (line.startsWith('#')) out.push(<h3 key={out.length}>{inline(line.replace(/^#+\s*/, ''))}</h3>)
+    else out.push(<p key={out.length}>{inline(line)}</p>)
+  }
+  flush()
+  return <>{out}</>
+}
+
+function InsightsPanel({ run }: { run: Run }) {
+  const [ai, setAi] = useState<string | null>(run.ai_explanation ?? null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const explain = async () => {
+    setBusy(true); setErr(null)
+    try { setAi((await api.explainRun(run.id)).text) } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+  }
+  return (
+    <div className="panel">
+      <div className="panel-head"><h3 className="grow">Smart insights</h3>
+        <button className="btn ai small" onClick={explain} disabled={busy}>{busy ? <><span className="spinner" /> Analysing…</> : <><Icon.spark /> {ai ? 'Refresh AI review' : 'Explain with AI'}</>}</button></div>
+      <div className="grid3">
+        {(run.insights ?? []).map((i, k) => <div key={k} className={`insight ${i.level}`}><b>{i.title}</b><span className="small">{i.text}</span></div>)}
+      </div>
+      {err && <div className="note error small" style={{ marginTop: 10 }}>{err}</div>}
+      {ai && <div className="ai-box" style={{ marginTop: 14 }}><h4>AI review · hypothetical results, not advice</h4><Markdown text={ai} /></div>}
+    </div>
+  )
+}
+
 export function Results({ run }: { run: Run }) {
   const [tab, setTab] = useState<'overview' | 'trades' | 'report' | 'validation'>('overview')
   const m = run.metrics
@@ -139,6 +182,7 @@ export function Results({ run }: { run: Run }) {
 
       {tab === 'overview' && (
         <>
+          <InsightsPanel run={run} />
           <div className="panel">
             <div className="panel-head"><h3 className="grow">Price and trades</h3><span className="muted small">Executable prices of the contract traded · times UTC · ▲ long entry, ▼ short entry, ● exit</span></div>
             <PriceChart bars={run.chart.bars} trades={run.trades} />
@@ -147,12 +191,12 @@ export function Results({ run }: { run: Run }) {
           <div className="grid2">
             <div className="panel">
               <h3>Equity vs buy &amp; hold ({ccy})</h3>
-              <LinesChart lines={[{ data: run.equity, color: '#1f5fbf', title: 'Strategy' }, { data: run.benchmark, color: '#9aa6b5', title: 'Buy & hold' }]} small />
-              <div className="legend"><span><i style={{ background: '#1f5fbf' }} />Strategy</span><span><i style={{ background: '#9aa6b5' }} />Buy &amp; hold (no costs)</span></div>
+              <LinesChart lines={[{ data: run.equity, color: '#22d3ee', title: 'Strategy' }, { data: run.benchmark, color: '#7486ab', title: 'Buy & hold' }]} small />
+              <div className="legend"><span><i style={{ background: '#22d3ee' }} />Strategy</span><span><i style={{ background: '#7486ab' }} />Buy &amp; hold (no costs)</span></div>
             </div>
             <div className="panel">
               <h3>Drawdown (%)</h3>
-              <LinesChart lines={[{ data: run.drawdown_pct, color: '#c0392b', title: 'Drawdown', area: true }]} small percent />
+              <LinesChart lines={[{ data: run.drawdown_pct, color: '#f43f5e', title: 'Drawdown', area: true }]} small percent />
             </div>
           </div>
           <div className="grid2">
@@ -253,7 +297,7 @@ function ValidationReport({ run }: { run: Run }) {
       {v.oos_metrics && (
         <div className="grid2">
           <div className="panel"><h3 style={{ marginBottom: 10 }}>Combined out-of-sample</h3><MetricsTable m={v.oos_metrics} ccy={ccy} /></div>
-          <div className="panel"><h3>Out-of-sample equity (stitched)</h3><LinesChart lines={[{ data: v.oos_equity, color: '#0f7b4f', title: 'OOS equity' }]} small /></div>
+          <div className="panel"><h3>Out-of-sample equity (stitched)</h3><LinesChart lines={[{ data: v.oos_equity, color: '#22c55e', title: 'OOS equity' }]} small /></div>
         </div>
       )}
       <div className="panel"><h3 style={{ marginBottom: 10 }}>Out-of-sample trades</h3><TradeLedger trades={v.oos_trades} csvHref={`/api/runs/${run.id}/trades.csv?oos=true`} ccy={ccy} /></div>

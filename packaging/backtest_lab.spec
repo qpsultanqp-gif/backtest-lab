@@ -12,6 +12,13 @@ if not os.path.exists(os.path.join(dist_ui, "index.html")):
 
 hidden = (collect_submodules("uvicorn") + collect_submodules("backtester")
           + ["multipart", "python_multipart", "email.mime.multipart"])
+try:  # native window (pywebview -> Edge WebView2 on Windows); optional elsewhere
+    import webview  # noqa: F401
+    hidden += collect_submodules("webview")
+    if sys.platform == "win32":
+        hidden += ["clr", "clr_loader", "pythonnet"]
+except ImportError:
+    print("pywebview not installed: the build will fall back to the browser window")
 
 a = Analysis(
     [os.path.join(ROOT, "backend", "desktop.py")],

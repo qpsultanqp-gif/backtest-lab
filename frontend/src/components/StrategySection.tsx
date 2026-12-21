@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type Instrument, type ParseResult, type Strategy } from '../api'
+import { Icon } from './icons'
 
 interface Props {
   instrument: Instrument | null
@@ -10,6 +11,8 @@ interface Props {
   readable: Record<string, string> | null
   confirmed: boolean
   setConfirmed: (b: boolean) => void
+  aiEnabled: boolean
+  inject: { text: string; name: string; timeframe: string; nonce: number } | null
 }
 
 export const defaultSizing = (inst: Instrument | null) =>
@@ -35,14 +38,36 @@ export function StrategySection(p: Props) {
   const [saved, setSaved] = useState<{ id: string; saved_at: string; strategy: Strategy }[]>([])
   const [phrases, setPhrases] = useState<string[]>([])
   const [msg, setMsg] = useState<string | null>(null)
+  const [engine, setEngine] = useState<'rules' | 'ai'>('rules')
+  const [aiAnswers, setAiAnswers] = useState<Record<string, string>>({})
 
   useEffect(() => { api.strategies().then(setSaved).catch(() => {}); api.sample().then((s) => setPhrases(s.supported_phrases)).catch(() => {}) }, [])
   useEffect(() => { if (p.strategy) setJson(JSON.stringify(p.strategy, null, 2)) }, [p.strategy])
 
-  const interpret = async (res = resolutions, t = text, n = name) => {
-    setBusy(true); setErr(null); setMsg(null)
+  useEffect(() => {
+    if (!p.inject) return
+    setText(p.inject.text); setName(p.inject.name); setResolutions({})
+    interpret({}, p.inject.text, p.inject.name, p.inject.timeframe)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.inject?.nonce])
+
+  const interpretAI = async (answers = aiAnswers) => {
+    setBusy(true); setErr(null); setMsg(null); setEngine('ai')
     try {
-      const r = await api.parse({ text: t, timeframe: p.timeframe, default_sizing: defaultSizing(p.instrument), resolutions: res, name: n, tick_size: p.instrument?.tick_size })
+      const r = await api.aiStrategy({ text, timeframe: p.timeframe, default_sizing: defaultSizing(p.instrument), answers, name })
+      setResult({ ...r, supported_phrases: r.supported_phrases ?? [] })
+      p.setConfirmed(false)
+      if (r.ok && r.strategy) {
+        p.setStrategy(r.strategy, r.readable)
+        if (r.strategy.timeframe !== p.timeframe) p.setTimeframe(r.strategy.timeframe)
+      } else p.setStrategy(null)
+    } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
+  }
+
+  const interpret = async (res = resolutions, t = text, n = name, tf = p.timeframe) => {
+    setBusy(true); setErr(null); setMsg(null); setEngine('rules')
+    try {
+      const r = await api.parse({ text: t, timeframe: tf, default_sizing: defaultSizing(p.instrument), resolutions: res, name: n, tick_size: p.instrument?.tick_size })
       setResult(r)
       p.setConfirmed(false)
       if (r.ok && r.strategy) {
@@ -53,6 +78,14 @@ export function StrategySection(p: Props) {
   }
 
   const answer = (qid: string, opt: string) => {
+    if (engine === 'ai') {
+      const q = result?.questions.find((x) => x.id === qid)
+      const lbl = q?.options.find((o) => o.id === opt)?.label ?? opt
+      const a = { ...aiAnswers, [q?.text ?? qid]: lbl }
+      setAiAnswers(a)
+      interpretAI(a)
+      return
+    }
     const r = { ...resolutions, [qid]: opt }
     setResolutions(r)
     interpret(r)
@@ -105,7 +138,9 @@ export function StrategySection(p: Props) {
               placeholder="e.g. On the 1h chart, buy when the 20 EMA crosses above the 50 EMA and RSI(14) is above 50. Exit long when the 20 EMA crosses below the 50 EMA. Use a 2 ATR stop and a 3R target. Risk 1% per trade." />
           </label>
           <div className="row">
-            <button className="btn primary" onClick={() => interpret()} disabled={busy || !text.trim()}>{busy ? <><span className="spinner" /> Interpreting…</> : 'Interpret rules'}</button>
+            <button className="btn primary" onClick={() => { setAiAnswers({}); interpret() }} disabled={busy || !text.trim()}>{busy && engine === 'rules' ? <><span className="spinner" /> Interpreting…</> : 'Interpret rules'}</button>
+            <button className="btn ai" onClick={() => { setAiAnswers({}); interpretAI({}) }} disabled={busy || !text.trim() || !p.aiEnabled}
+              title={p.aiEnabled ? 'Use the AI assistant' : 'Add an Anthropic API key in Settings to enable'}>{busy && engine === 'ai' ? <><span className="spinner" /> Thinking…</> : <><Icon.spark /> Interpret with AI</>}</button>
             <button className="btn" onClick={loadSample}>Load sample (demo only)</button>
             {saved.length > 0 && (
               <select defaultValue="" onChange={(e) => e.target.value && load(e.target.value)}>
@@ -114,6 +149,7 @@ export function StrategySection(p: Props) {
               </select>
             )}
           </div>
+          {!p.aiEnabled && <div className="muted small">Tip: add an Anthropic key in Settings to let the AI assistant interpret free-form descriptions. Browse <b>Strategy Library</b> for ready-made examples.</div>}
           <div className="muted small">The sample exists to demonstrate the workflow. It is not a recommendation and is not expected to be profitable.</div>
           {phrases.length > 0 && (
             <details><summary>What can I write?</summary><ul className="small">{phrases.map((x, i) => <li key={i}>{x}</li>)}</ul>

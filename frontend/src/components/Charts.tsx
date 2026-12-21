@@ -6,10 +6,10 @@ import {
 import type { Trade } from '../api'
 
 const base = {
-  layout: { background: { type: ColorType.Solid, color: '#ffffff' }, textColor: '#4a5563', fontSize: 11 },
-  grid: { vertLines: { color: '#f0f2f5' }, horzLines: { color: '#f0f2f5' } },
-  rightPriceScale: { borderColor: '#e1e6ec' },
-  timeScale: { borderColor: '#e1e6ec', timeVisible: true, secondsVisible: false, minBarSpacing: 0.001 },
+  layout: { background: { type: ColorType.Solid, color: 'rgba(0,0,0,0)' }, textColor: '#8fa2c8', fontSize: 11 },
+  grid: { vertLines: { color: 'rgba(120,140,190,0.08)' }, horzLines: { color: 'rgba(120,140,190,0.08)' } },
+  rightPriceScale: { borderColor: '#22304f' },
+  timeScale: { borderColor: '#22304f', timeVisible: true, secondsVisible: false, minBarSpacing: 0.001 },
   crosshair: { mode: 1 },
 }
 
@@ -38,7 +38,7 @@ export function PriceChart({ bars, trades }: { bars: { time: number; open: numbe
   const ref = useRef<HTMLDivElement>(null)
   useChart(ref, (chart) => {
     const s = chart.addSeries(CandlestickSeries, {
-      upColor: '#2e9e6a', downColor: '#d0564a', borderVisible: false, wickUpColor: '#2e9e6a', wickDownColor: '#d0564a',
+      upColor: '#22c55e', downColor: '#f43f5e', borderVisible: false, wickUpColor: '#22c55e', wickDownColor: '#f43f5e',
       priceFormat: { type: 'price', precision: 4, minMove: 0.0001 },
     })
     s.setData(bars.map((b) => ({ ...b, time: b.time as UTCTimestamp })))
@@ -48,11 +48,11 @@ export function PriceChart({ bars, trades }: { bars: { time: number; open: numbe
     for (const t of trades.slice(0, 4000)) {
       const et = nearestBarTime(times, Date.parse(t.entry_time) / 1000)
       const long = t.direction === 'long'
-      markers.push({ time: et as UTCTimestamp, position: long ? 'belowBar' : 'aboveBar', color: long ? '#1f5fbf' : '#8e44ad',
+      markers.push({ time: et as UTCTimestamp, position: long ? 'belowBar' : 'aboveBar', color: long ? '#22d3ee' : '#c084fc',
         shape: long ? 'arrowUp' : 'arrowDown', text: `${long ? 'L' : 'S'}#${t.id}` })
       if (t.exit_time) {
         const xt = nearestBarTime(times, Date.parse(t.exit_time) / 1000)
-        markers.push({ time: xt as UTCTimestamp, position: long ? 'aboveBar' : 'belowBar', color: t.net_pnl >= 0 ? '#0f7b4f' : '#c0392b',
+        markers.push({ time: xt as UTCTimestamp, position: long ? 'aboveBar' : 'belowBar', color: t.net_pnl >= 0 ? '#4ade80' : '#fb7185',
           shape: 'circle', text: `x${t.id}` })
       }
     }
@@ -71,7 +71,7 @@ export function LinesChart({ lines, small, percent }: { lines: LineDef[]; small?
       const data = l.data.filter((p) => p[1] !== null).map(([t, v]) => ({ time: t as UTCTimestamp, value: v }))
       const opts = { color: l.color, lineWidth: 2 as const, title: l.title, priceFormat: percent ? { type: 'percent' as const } : { type: 'price' as const, precision: 2, minMove: 0.01 } }
       if (l.area) {
-        const s = chart.addSeries(AreaSeries, { ...opts, lineColor: l.color, topColor: 'rgba(192,57,43,0.05)', bottomColor: 'rgba(192,57,43,0.35)', invertFilledArea: true })
+        const s = chart.addSeries(AreaSeries, { ...opts, lineColor: l.color, topColor: 'rgba(244,63,94,0.04)', bottomColor: 'rgba(244,63,94,0.4)', invertFilledArea: true })
         s.setData(data)
       } else {
         chart.addSeries(LineSeries, opts).setData(data)

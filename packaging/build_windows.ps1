@@ -45,7 +45,7 @@ $Venv = Join-Path $Build "venv"
 if (-not (Test-Path (Join-Path $Venv "Scripts\python.exe"))) { & $Py @PyArgs -m venv $Venv }
 $VPy = Join-Path $Venv "Scripts\python.exe"
 & $VPy -m pip install --upgrade pip
-& $VPy -m pip install -r (Join-Path $Root "backend\requirements.txt") "pyinstaller>=6.10"
+& $VPy -m pip install -r (Join-Path $Root "backend\requirements.txt") -r (Join-Path $Root "packaging\requirements-desktop.txt") "pyinstaller>=6.10"
 if ($LASTEXITCODE -ne 0) { throw "pip install failed" }
 
 # 4) Tests, then package

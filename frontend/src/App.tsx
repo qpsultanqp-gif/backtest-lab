@@ -1,13 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { api, type DataMeta, type DataRequest, type Dataset, type Discovery, type Execution, type Instrument, type Job, type Run, type Strategy, type Validation } from './api'
+import { api, type DataMeta, type DataRequest, type Dataset, type Discovery, type Example, type Execution, type Instrument, type Job, type Run, type Strategy, type UserSettings, type Validation } from './api'
+import { Dashboard } from './components/Dashboard'
 import { DataPage } from './components/DataPage'
+import { Icon } from './components/icons'
+import { About, Library, SettingsPage } from './components/LibrarySettingsAbout'
 import { MarketSection } from './components/MarketSection'
 import { Results } from './components/Results'
 import { RunsPage } from './components/RunsPage'
 import { defaultExecution, ExecutionSection, RiskSection, ValidationSection } from './components/SettingsSections'
 import { StrategySection } from './components/StrategySection'
 
-type Page = 'new' | 'results' | 'runs' | 'data'
+type Page = 'dashboard' | 'backtest' | 'results' | 'library' | 'runs' | 'data' | 'settings' | 'about'
+
+const PAGES: { id: Page; label: string; icon: () => React.ReactElement; sub: string }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: Icon.dashboard, sub: 'Live markets, sessions and economic news' },
+  { id: 'backtest', label: 'New backtest', icon: Icon.backtest, sub: 'Market → strategy → costs → validation → run' },
+  { id: 'results', label: 'Results', icon: Icon.results, sub: 'Charts, metrics, insights and trade ledger' },
+  { id: 'library', label: 'Strategy library', icon: Icon.library, sub: 'How to write strategies, with ready-made examples' },
+  { id: 'runs', label: 'Runs & compare', icon: Icon.runs, sub: 'Saved runs side by side' },
+  { id: 'data', label: 'Data import', icon: Icon.data, sub: 'Bring your own CSV history' },
+  { id: 'settings', label: 'Settings', icon: Icon.settings, sub: 'API keys, watchlists and news sources' },
+  { id: 'about', label: 'About', icon: Icon.about, sub: 'Backtest Lab · built by SA 94' },
+]
 
 const today = new Date()
 const iso = (d: Date) => d.toISOString().slice(0, 10)
@@ -23,7 +37,10 @@ function Step({ n, title, done, children, right }: { n: number; title: string; d
 }
 
 export default function App() {
-  const [page, setPage] = useState<Page>('new')
+  const [page, setPage] = useState<Page>('dashboard')
+  const [userSettings, setUserSettings] = useState<UserSettings | null>(null)
+  const [inject, setInject] = useState<{ text: string; name: string; timeframe: string; nonce: number } | null>(null)
+  const [clock, setClock] = useState(new Date())
   const [instruments, setInstruments] = useState<Instrument[]>([])
   const [discovery, setDiscovery] = useState<Discovery[]>([])
   const [datasets, setDatasets] = useState<Dataset[]>([])
@@ -59,6 +76,27 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    api.settings().then(setUserSettings).catch(() => {})
+    const t = setInterval(() => setClock(new Date()), 30000)
+    return () => clearInterval(t)
+  }, [])
+
+  const addInstrument = async (sym: string): Promise<string | null> => {
+    try {
+      const inst = await api.instrument(`STOCK:${sym.trim().toUpperCase()}`)
+      setInstruments((l) => (l.some((i) => i.id === inst.id) ? l : [...l, inst]))
+      selectInstrument(inst.id, [...instruments.filter((i) => i.id !== inst.id), inst])
+      return null
+    } catch (e) { return (e as Error).message }
+  }
+
+  const useExample = (e: Example) => {
+    setTimeframe(e.timeframe)
+    setInject({ text: e.text, name: e.title, timeframe: e.timeframe, nonce: Date.now() })
+    setPage('backtest'); window.scrollTo(0, 0)
+  }
+
+  useEffect(() => {
     loadAll().then((r) => {
       if (!r) return
       const first = r.ins.find((i) => i.id === 'CME:GC') ?? r.ins[0]
@@ -75,7 +113,8 @@ export default function App() {
     const own = ds.filter((d) => d.instrument_id === id)
     const binance = inst?.data_sources.includes('binance_api')
     const dsPick = own[0]
-    const patch: Partial<DataRequest> = { instrument_id: id, source: binance ? 'binance' : 'dataset', dataset_id: binance ? null : dsPick?.id ?? null }
+    const td = inst?.data_sources.includes('twelvedata')
+    const patch: Partial<DataRequest> = { instrument_id: id, source: binance ? 'binance' : td && !dsPick ? 'twelvedata' : 'dataset', dataset_id: binance || (td && !dsPick) ? null : dsPick?.id ?? null }
     if (inst?.synthetic && dsPick) { patch.start = dsPick.first_bar.slice(0, 10); patch.end = '2025-01-01' }
     setData((d) => ({ ...d, ...patch }))
     setExec(defaultExecution(inst ?? null))
@@ -117,7 +156,7 @@ export default function App() {
 
   const openRun = async (id: string) => { setRun(await api.run(id)); setPage('results'); window.scrollTo(0, 0) }
 
-  const dataReady = !!instrument && (data.source === 'binance' || !!data.dataset_id) && !!data.start && !!data.end
+  const dataReady = !!instrument && (data.source !== 'dataset' || !!data.dataset_id) && !!data.start && !!data.end
   const running = job?.status === 'running'
   const blockers = [
     !instrument && 'choose an instrument',
@@ -126,41 +165,52 @@ export default function App() {
     strategy && !confirmed && 'confirm the interpreted rules',
   ].filter(Boolean) as string[]
 
+  const cur = PAGES.find((x) => x.id === page)!
   return (
-    <>
-      <header className="topbar">
-        <div className="brand">
-          <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#24466f" /><path d="M6 22l6-7 5 4 9-11" fill="none" stroke="#7fd1ae" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>
-          Backtest Lab
+    <div className="shell">
+      <aside className="sidebar">
+        <div className="logo"><div className="logo-mark">SA94</div><div className="logo-text"><b>Backtest Lab</b><span>Strategy research</span></div></div>
+        {PAGES.slice(0, 6).map((x) => (
+          <button key={x.id} className={`nav-item${page === x.id ? ' active' : ''}`} disabled={x.id === 'results' && !run} onClick={() => { setPage(x.id); window.scrollTo(0, 0) }}><x.icon />{x.label}</button>
+        ))}
+        <div className="nav-sep" />
+        {PAGES.slice(6).map((x) => (
+          <button key={x.id} className={`nav-item${page === x.id ? ' active' : ''}`} onClick={() => { setPage(x.id); window.scrollTo(0, 0) }}><x.icon />{x.label}</button>
+        ))}
+        <div className="grow" />
+        <div className="signature"><b>Built by SA 94</b>Research tool · no live orders</div>
+      </aside>
+      <div className="content">
+        <header className="topbar">
+          <div className="title"><h1>{cur.label}</h1><div className="muted">{cur.sub}</div></div>
+          {running && <span className="pill"><span className="spinner" /> Backtest running {Math.round((job?.progress ?? 0) * 100)}%</span>}
+          <span className="pill">{clock.toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' })} · {clock.toLocaleTimeString('en-GB', { timeZone: 'UTC', hour: '2-digit', minute: '2-digit' })} UTC</span>
+        </header>
+        <div className="disclaimer">
+          <strong>Hypothetical results only.</strong> Backtests depend on data quality and on fill and cost assumptions, and do not predict future performance.
+          Nothing here is investment advice, and this app never places orders.
         </div>
-        <nav className="nav">
-          <button className={page === 'new' ? 'active' : ''} onClick={() => setPage('new')}>New backtest</button>
-          <button className={page === 'results' ? 'active' : ''} onClick={() => setPage('results')} disabled={!run}>Results</button>
-          <button className={page === 'runs' ? 'active' : ''} onClick={() => setPage('runs')}>Runs &amp; compare</button>
-          <button className={page === 'data' ? 'active' : ''} onClick={() => setPage('data')}>Data import</button>
-        </nav>
-        <div className="spacer" />
-        <div className="status">Research tool · no live orders</div>
-      </header>
-      <div className="disclaimer">
-        <strong>Hypothetical results only.</strong> Backtests depend on data quality, fill and cost assumptions, and do not predict future performance.
-        Nothing here is investment advice or a claim that any strategy is profitable. This app never places orders.
-      </div>
-      <main>
-        {loading && <div className="empty"><span className="spinner" /> Loading instruments…</div>}
+        <main>
+        {loading && <div className="splash"><div><div className="logo-mark" style={{ width: 72, height: 72, fontSize: 22, margin: '0 auto 16px', borderRadius: 20 }}>SA94</div><span className="spinner" /> Loading Backtest Lab…</div></div>}
         {bootErr && <div className="note error">{bootErr}</div>}
 
-        {page === 'new' && !loading && (
+        {page === 'dashboard' && !loading && <Dashboard go={(p) => setPage(p as Page)} settings={userSettings} />}
+        {page === 'library' && <Library onUse={useExample} />}
+        {page === 'settings' && <SettingsPage settings={userSettings} onSaved={(s) => { setUserSettings(s); loadAll() }} />}
+        {page === 'about' && <About />}
+
+        {page === 'backtest' && !loading && (
           <>
             <Step n={1} title="Market & data" done={dataReady}>
-              <MarketSection instruments={instruments} discovery={discovery} datasets={datasets} instrument={instrument}
+              <MarketSection addInstrument={addInstrument} instruments={instruments} discovery={discovery} datasets={datasets} instrument={instrument}
                 setInstrumentId={(id) => selectInstrument(id)} data={data} setData={setData} timeframe={timeframe} setTimeframe={changeTimeframe}
                 timeframes={timeframes} onRefresh={async () => { setRefreshing(true); await loadAll(true); setRefreshing(false) }} refreshing={refreshing}
                 check={check} setCheck={setCheck} />
             </Step>
             <Step n={2} title="Strategy" done={!!strategy && confirmed}>
               <StrategySection instrument={instrument} timeframe={timeframe} setTimeframe={changeTimeframe} strategy={strategy}
-                setStrategy={setStrategy} readable={readable} confirmed={confirmed} setConfirmed={setConfirmed} />
+                setStrategy={setStrategy} readable={readable} confirmed={confirmed} setConfirmed={setConfirmed}
+                aiEnabled={!!userSettings?.anthropic_api_key.set} inject={inject} />
             </Step>
             <Step n={3} title="Execution, costs & risk">
               {strategy && <><h4 style={{ marginBottom: 8 }}>Position sizing &amp; exits</h4><RiskSection strategy={strategy} onChange={changeRisk} />
@@ -190,7 +240,8 @@ export default function App() {
         {page === 'results' && (run ? <Results run={run} /> : <div className="panel empty">No run selected yet.</div>)}
         {page === 'runs' && <RunsPage onOpen={openRun} />}
         {page === 'data' && <DataPage instruments={instruments} datasets={datasets} reload={() => loadAll()} timeframes={timeframes} />}
-      </main>
-    </>
+        </main>
+      </div>
+    </div>
   )
 }

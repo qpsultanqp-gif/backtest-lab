@@ -14,12 +14,13 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from . import storage
+from . import ai, insights, live, settings_store, storage
 from .config import FRONTEND_DIST, get_settings
 from .data.base import SOURCE_KIND_LABELS, DataUnavailable
 from .data.csv_import import CsvImportError, delete_dataset, list_datasets, save_dataset
 from .data.service import DataRequest, get_registry, install_dev_fixtures, load_market_data
 from .engine.runner import BacktestRequest, run_backtest
+from .strategy.examples import EXAMPLES, GUIDE
 from .strategy.parser import SAMPLE_STRATEGY_NAME, SAMPLE_STRATEGY_TEXT, SUPPORTED_PHRASES, parse_strategy
 from .strategy.render import describe
 from .strategy.schema import Strategy
@@ -35,7 +36,8 @@ async def _lifespan(_app):
     yield
 
 
-app = FastAPI(title="Backtest Lab", version="1.0.0", lifespan=_lifespan,
+APP_VERSION = "2.0.0"
+app = FastAPI(title="Backtest Lab", version=APP_VERSION, lifespan=_lifespan,
               description="Historical strategy research. Hypothetical results only; no live trading.")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
                    allow_methods=["*"], allow_headers=["*"])
@@ -207,6 +209,7 @@ def _execute(job_id: str, req: BacktestRequest) -> None:
 
     try:
         run = run_backtest(req, progress)
+        run["insights"] = insights.run_insights(run)
         storage.save_run(run)
         with _jobs_lock:
             _jobs[job_id].update(status="done", progress=1.0, message="Done", run_id=run["id"])
@@ -249,9 +252,27 @@ def runs():
 @app.get("/api/runs/{rid}")
 def get_run(rid: str):
     try:
-        return storage.get_run(rid)
+        r = storage.get_run(rid)
     except KeyError:
         raise HTTPException(404, "run not found")
+    if "insights" not in r:
+        r["insights"] = insights.run_insights(r)
+    return r
+
+
+@app.post("/api/runs/{rid}/explain")
+def explain_run(rid: str):
+    try:
+        r = storage.get_run(rid)
+    except KeyError:
+        raise HTTPException(404, "run not found")
+    try:
+        text = ai.explain_run(r)
+    except ai.AIUnavailable as e:
+        raise HTTPException(400, str(e))
+    r["ai_explanation"] = text
+    storage.save_run(r)
+    return {"text": text}
 
 
 @app.delete("/api/runs/{rid}")
@@ -284,6 +305,68 @@ def summary_csv(ids: str = Query(..., description="comma-separated run ids")):
             raise HTTPException(404, f"run {rid} not found")
     return PlainTextResponse(storage.summary_csv(runs_), media_type="text/csv",
                              headers={"Content-Disposition": 'attachment; filename="run_summary.csv"'})
+
+
+# ---------------- settings, live data, AI, library ----------------
+@app.get("/api/about")
+def about():
+    return {"name": "Backtest Lab", "version": APP_VERSION, "built_by": "SA 94",
+            "notice": "Research tool. Hypothetical results only; no live trading or investment advice."}
+
+
+@app.get("/api/settings")
+def get_user_settings():
+    return settings_store.public_view()
+
+
+@app.put("/api/settings")
+def put_user_settings(body: dict):
+    try:
+        s = settings_store.save(body)
+    except (ValidationError, ValueError) as e:
+        _bad(e)
+    live.set_client(None)  # clear caches so new keys apply immediately
+    return settings_store.public_view(s)
+
+
+def _syms(q: str | None, default: list[str]) -> list[str]:
+    return [x.strip().upper() for x in (q.split(",") if q else default) if x.strip()][:30]
+
+
+@app.get("/api/live/crypto")
+def live_crypto(symbols: str | None = None):
+    return live.crypto_tickers(_syms(symbols, settings_store.load().watchlist_crypto))
+
+
+@app.get("/api/live/stocks")
+def live_stocks(symbols: str | None = None):
+    return live.stock_quotes(_syms(symbols, settings_store.load().watchlist_stocks))
+
+
+@app.get("/api/live/news")
+def live_news():
+    return live.news()
+
+
+@app.get("/api/strategy/examples")
+def strategy_examples():
+    return {"examples": EXAMPLES, "guide": GUIDE}
+
+
+class AIBody(BaseModel):
+    text: str
+    timeframe: str = "1h"
+    default_sizing: dict | None = None
+    answers: dict[str, str] = {}
+    name: str | None = None
+
+
+@app.post("/api/ai/strategy")
+def ai_strategy(body: AIBody):
+    try:
+        return ai.build_strategy(body.text, body.timeframe, body.default_sizing, body.answers, body.name)
+    except ai.AIUnavailable as e:
+        raise HTTPException(400, str(e))
 
 
 # ---------------- frontend (production build) ----------------

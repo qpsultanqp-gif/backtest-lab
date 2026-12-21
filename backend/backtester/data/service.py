@@ -17,11 +17,12 @@ from .binance import BinanceCatalog, BinanceClient, BinanceProvider
 from .csv_import import CsvImportError, list_datasets, load_dataset, save_dataset
 from .quality import check_bars
 from .rolls import build_rolled_series
+from .stocks import TwelveDataProvider, make_stock_instrument
 
 
 class DataRequest(BaseModel):
     instrument_id: str
-    source: Literal["binance", "dataset"]
+    source: Literal["binance", "dataset", "twelvedata"]
     dataset_id: str | None = None
     timeframe: str = "1h"
     start: str | None = None
@@ -57,12 +58,21 @@ class InstrumentRegistry:
         if refresh or not self._loaded:
             self.refresh(force=refresh)
         static = static_instruments(get_settings().enable_dev_fixtures)
-        return static + sorted(self._binance.values(), key=lambda i: i.id), self._status
+        stocks = []
+        from .. import settings_store
+        for sym in settings_store.load().watchlist_stocks:
+            try:
+                stocks.append(make_stock_instrument(sym))
+            except DataUnavailable:
+                pass
+        return static + stocks + sorted(self._binance.values(), key=lambda i: i.id), self._status
 
     def get(self, iid: str) -> Instrument:
         for i in static_instruments(get_settings().enable_dev_fixtures):
             if i.id == iid:
                 return i
+        if iid.startswith("STOCK:"):
+            return make_stock_instrument(iid.split(":", 1)[1])
         if iid.startswith("BINANCE_"):
             if not self._loaded:
                 self.refresh()
@@ -136,7 +146,13 @@ def load_market_data(req: DataRequest, progress: ProgressFn = _noop, provider: B
         raise DataUnavailable(f"That range is ~{int(span_bars):,} {tf} bars, above the limit of "
                               f"{get_settings().max_bars:,} (BT_MAX_BARS). Use a coarser timeframe or a shorter range.")
 
-    if req.source == "binance":
+    if req.source == "twelvedata":
+        if "twelvedata" not in inst.data_sources:
+            raise DataUnavailable(f"{inst.symbol} is not available from Twelve Data. Import a CSV instead.")
+        progress("Fetching Twelve Data history", 0.0)
+        md = (provider or TwelveDataProvider()).fetch(inst, tf, start, end, progress)
+        bars, meta, funding, series_type = md.bars, md.meta, md.funding, "single"
+    elif req.source == "binance":
         if "binance_api" not in inst.data_sources:
             raise DataUnavailable(f"{inst.symbol} ({inst.exchange}) has no Binance data. Import a CSV instead.")
         progress("Fetching Binance data", 0.0)

@@ -21,6 +21,7 @@ export function Warnings({ items, title }: { items: DataWarning[]; title?: strin
 export function SourceBadge({ kind }: { kind: string }) {
   const map: Record<string, [string, string]> = {
     binance_api: ['free', 'Free exchange API'],
+    twelvedata: ['cyan', 'Twelve Data (free key)'],
     exchange_api_free: ['free', 'Free exchange API'],
     csv: ['csv', 'User CSV'],
     user_csv: ['csv', 'User-supplied CSV'],
@@ -33,7 +34,7 @@ export function SourceBadge({ kind }: { kind: string }) {
 }
 
 export const typeLabel = (i: Instrument) =>
-  i.instrument_type === 'expiring_future' ? 'Expiring future' : i.instrument_type === 'perpetual' ? 'Perpetual future' : 'Delivery (quarterly) future'
+  i.instrument_type === 'expiring_future' ? 'Expiring future' : i.instrument_type === 'perpetual' ? 'Perpetual future' : i.instrument_type === 'stock' ? 'Stock / ETF' : 'Delivery (quarterly) future'
 
 export function InstrumentSpec({ inst }: { inst: Instrument }) {
   return (

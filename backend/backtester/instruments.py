@@ -17,7 +17,7 @@ from typing import Literal
 import pandas as pd
 from pydantic import BaseModel, Field
 
-InstrumentType = Literal["expiring_future", "perpetual", "delivery_future"]
+InstrumentType = Literal["expiring_future", "perpetual", "delivery_future", "stock"]
 
 
 class DateRange(BaseModel):
@@ -31,7 +31,7 @@ class Instrument(BaseModel):
     symbol: str
     name: str
     exchange: str
-    venue: Literal["cme", "ice", "binance_usdm", "binance_coinm", "dev"]
+    venue: Literal["cme", "ice", "binance_usdm", "binance_coinm", "stock", "dev"]
     instrument_type: InstrumentType
     groups: list[str] = Field(default_factory=list)
     underlying: str

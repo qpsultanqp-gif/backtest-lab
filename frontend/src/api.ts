@@ -3,7 +3,7 @@
 export interface DateRange { start?: string | null; end?: string | null; note?: string }
 export interface Instrument {
   id: string; symbol: string; name: string; exchange: string; venue: string
-  instrument_type: 'expiring_future' | 'perpetual' | 'delivery_future'
+  instrument_type: 'expiring_future' | 'perpetual' | 'delivery_future' | 'stock'
   groups: string[]; underlying: string; quote_currency: string; settlement_currency: string
   contract_multiplier: number; is_inverse: boolean; tick_size?: number | null; tick_value?: number | null
   min_qty?: number | null; qty_step?: number | null; min_notional?: number | null; qty_unit: string
@@ -21,7 +21,7 @@ export interface Dataset {
   warnings: DataWarning[]; has_funding: boolean; funding_rows: number; synthetic: boolean
 }
 export interface DataRequest {
-  instrument_id: string; source: 'binance' | 'dataset'; dataset_id?: string | null; timeframe: string
+  instrument_id: string; source: 'binance' | 'dataset' | 'twelvedata'; dataset_id?: string | null; timeframe: string
   start?: string | null; end?: string | null
   roll_method: 'calendar' | 'volume'; roll_days_before_expiry: number; roll_adjustment: 'additive' | 'ratio' | 'none'
 }
@@ -75,12 +75,27 @@ export interface Run {
     oos_metrics: Metrics | null; oos_trades: Trade[]; oos_equity: [number, number][]
   }
   disclaimer: string
+  insights?: Insight[]
+  ai_explanation?: string
 }
 export interface RunSummary {
   id: string; name: string; created_at: string; instrument_id: string; symbol: string; timeframe: string
   first_bar: string; last_bar: string; source: string; synthetic: boolean; strategy_name: string
   validation?: string | null; metrics: Metrics
 }
+
+export interface Insight { level: 'good' | 'info' | 'warn'; title: string; text: string }
+export interface KeyState { set: boolean; hint: string; from_env: boolean }
+export interface UserSettings {
+  twelvedata_api_key: KeyState; finnhub_api_key: KeyState; anthropic_api_key: KeyState; anthropic_model: string
+  watchlist_stocks: string[]; watchlist_crypto: string[]; news_feeds: { name: string; url: string; region?: string }[]; theme: string
+}
+export interface Tick { symbol: string; name?: string; price?: number | null; change?: number | null; change_pct?: number | null
+  high?: number | null; low?: number | null; prev_close?: number | null; missing?: boolean; market_open?: boolean; time?: string | null }
+export interface LiveResp { ok: boolean; source?: string; fetched_at?: string; items: Tick[]; error?: string; needs_key?: boolean; warnings?: string[] }
+export interface NewsItem { title: string; url: string; summary: string; time?: string | null; source: string; region?: string; kind: string }
+export interface NewsResp { fetched_at: string; items: NewsItem[]; sources: { source: string; ok: boolean; error?: string; count?: number; needs_key?: boolean }[] }
+export interface Example { id: string; title: string; category: string; level: string; markets: string; timeframe: string; text: string; explain: string }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   let r: Response
@@ -120,6 +135,17 @@ export const api = {
   runs: () => req<RunSummary[]>('/api/runs'),
   run: (id: string) => req<Run>(`/api/runs/${id}`),
   deleteRun: (id: string) => req<{ ok: boolean }>(`/api/runs/${id}`, { method: 'DELETE' }),
+  explainRun: (id: string) => req<{ text: string }>(`/api/runs/${id}/explain`, { method: 'POST' }),
+  settings: () => req<UserSettings>('/api/settings'),
+  saveSettings: (s: Record<string, unknown>) => req<UserSettings>('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }),
+  crypto: () => req<LiveResp>('/api/live/crypto'),
+  stocks: () => req<LiveResp>('/api/live/stocks'),
+  news: () => req<NewsResp>('/api/live/news'),
+  examples: () => req<{ examples: Example[]; guide: { structure: string[]; vocabulary: [string, string][]; tips: string[] } }>('/api/strategy/examples'),
+  aiStrategy: (body: { text: string; timeframe: string; default_sizing?: Record<string, unknown>; answers: Record<string, string>; name?: string }) =>
+    req<ParseResult & { engine?: string }>('/api/ai/strategy', json(body)),
+  about: () => req<{ name: string; version: string; built_by: string; notice: string }>('/api/about'),
+  instrument: (id: string) => req<Instrument>(`/api/instruments/${encodeURIComponent(id)}`),
 }
 
 // ---------- formatting ----------
@@ -139,3 +165,13 @@ export const fmtPrice = (v: unknown) => {
   return fmt(v, a >= 1000 ? 2 : a >= 1 ? 4 : 6)
 }
 export const sign = (v: unknown) => (typeof v === 'number' ? (v > 0 ? 'pos' : v < 0 ? 'neg' : '') : '')
+
+export const timeAgo = (iso?: string | null) => {
+  if (!iso) return ''
+  const s = (Date.now() - Date.parse(iso)) / 1000
+  if (!isFinite(s)) return ''
+  if (s < 60) return 'just now'
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
+  return `${Math.floor(s / 86400)} d ago`
+}

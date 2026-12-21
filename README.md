@@ -1,4 +1,4 @@
-# Backtest Lab
+# Backtest Lab — built by SA 94
 
 A local research tool for backtesting rule-based trading strategies on exchange-traded futures (COMEX gold, Nasdaq-100, U.S. Dollar Index) and Binance USDⓈ-M / COIN-M futures.
 
@@ -31,7 +31,7 @@ To try the workflow right away, open **New backtest → Dev fixtures (synthetic)
 
 ## Windows program (.exe)
 
-`BacktestLab.exe` is a single file. You don't need to install Python or Node.js to use it. Double-click it to start the local server and open the app in your default browser. A small window shows the address, with buttons to open the app again, open the data folder, or **Quit**. Closing that window stops the app. Runs, strategies, imported datasets and the Binance cache are stored in `%LOCALAPPDATA%\BacktestLab`. The server listens on `127.0.0.1` only. If the app is already running, starting it again just opens the browser.
+`BacktestLab.exe` is a single file. You don't need to install Python or Node.js to use it. Double-click it and the app opens maximised in its **own native window**, using Microsoft Edge WebView2, which is built into Windows 10 and 11. Closing the window stops the app. If WebView2 is missing, the app falls back to your browser and shows a small control window. Runs, strategies, imported datasets and the Binance cache are stored in `%LOCALAPPDATA%\BacktestLab`. The server listens on `127.0.0.1` only. If the app is already running, starting it again just opens the browser.
 
 **Building the .exe** (Windows 10/11 x64, internet access required):
 
@@ -44,6 +44,29 @@ The script uses an installed Python 3.11+ if it finds one. Otherwise it download
 Alternatively, push the project to GitHub and run the **build-windows-exe** workflow (`.github/workflows/build-windows.yml`). It produces the .exe as a downloadable build artifact.
 
 **First launch.** The .exe is not code-signed, so Windows SmartScreen may show "Windows protected your PC". Click **More info → Run anyway**. Some antivirus tools also flag unsigned single-file PyInstaller programs. If yours does, build it yourself as above and allow it, or use `scripts/start.sh` / `uvicorn` from source.
+
+## What's new in 2.0
+
+- **Native desktop window** with a dark, modern interface and SA 94 branding.
+- **Dashboard:**
+  - live Binance futures prices (no key needed, refreshed every 10 s)
+  - US stock and ETF quotes (free Finnhub or Twelve Data key)
+  - market-session clocks
+  - an economic news feed from the Federal Reserve, BLS and ECB (no key needed), plus Finnhub market headlines (free key)
+- **US stocks and ETFs** can be backtested using Twelve Data history (free key), or from your own CSV.
+- **Strategy library:** a how-to guide, a vocabulary reference, and 10 example strategies you can load with one click. The examples are educational, not recommendations.
+- **AI assistant (optional, your own Anthropic key):**
+  - turns free-form descriptions into the same validated rules the engine uses, asking clarification questions when something is ambiguous
+  - writes a plain-language review of a finished backtest
+- **Smart insights** on every run, with no key needed: cost drag, sample size, concentration of results, long vs short, drawdown, and in-sample vs out-of-sample.
+
+**API keys** are entered in **Settings** and stored only on your computer, in `%LOCALAPPDATA%\BacktestLab\settings.json`. The app never shows a key in full again. All keys are optional:
+
+| Key | Free tier | What it enables |
+|---|---|---|
+| Twelve Data | 8 requests/min, 800/day | US stock quotes and history |
+| Finnhub | ~60 requests/min | Faster stock quotes, market headlines |
+| Anthropic | Pay as you go | AI strategy assistant and AI result review |
 
 ## Workflow
 

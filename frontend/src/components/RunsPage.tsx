@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, fmt, fmtDate, fmtPct, sign, type Run, type RunSummary } from '../api'
 import { LinesChart } from './Charts'
 
-const COLORS = ['#1f5fbf', '#c0392b', '#0f7b4f', '#8e44ad', '#d68910', '#16a085', '#2c3e50', '#e84393']
+const COLORS = ['#22d3ee', '#a855f7', '#22c55e', '#f5b942', '#f43f5e', '#6d7cff', '#2dd4bf', '#f472b6']
 
 const CMP: [string, string, (v: unknown) => string][] = [
   ['net_profit', 'Net P&L', (v) => fmt(v)], ['total_return_pct', 'Return', (v) => fmtPct(v)], ['benchmark_return_pct', 'Buy & hold', (v) => fmtPct(v)],

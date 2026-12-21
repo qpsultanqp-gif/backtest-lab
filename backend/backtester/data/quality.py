@@ -15,6 +15,10 @@ def _session_closed(ts: pd.Timestamp, instrument: Instrument) -> bool:
     """True when the exchange is normally closed at `ts` (weekly + daily breaks only, no holidays)."""
     if instrument.venue in ("binance_usdm", "binance_coinm") or "24/7" in instrument.trading_hours:
         return False
+    if instrument.venue == "stock":
+        t = ts.tz_convert(ET)
+        m = t.hour * 60 + t.minute
+        return t.weekday() >= 5 or m < 9 * 60 + 30 or m >= 16 * 60
     if instrument.venue == "dev":
         t = ts.tz_convert("UTC")
         return t.weekday() >= 5

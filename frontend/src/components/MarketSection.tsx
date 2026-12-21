@@ -6,12 +6,14 @@ const GROUPS: { id: string; label: string; test: (i: Instrument) => boolean }[] 
   { id: 'gold', label: 'Gold', test: (i) => i.groups.includes('gold') },
   { id: 'nasdaq', label: 'Nasdaq', test: (i) => i.groups.includes('nasdaq') },
   { id: 'dollar', label: 'Dollar', test: (i) => i.groups.includes('dollar_index') },
+  { id: 'stocks', label: 'US stocks', test: (i) => i.venue === 'stock' },
   { id: 'usdm', label: 'Binance USDⓈ-M', test: (i) => i.venue === 'binance_usdm' },
   { id: 'coinm', label: 'Binance COIN-M', test: (i) => i.venue === 'binance_coinm' },
   { id: 'dev', label: 'Dev fixtures (synthetic)', test: (i) => i.synthetic },
 ]
 
 interface Props {
+  addInstrument: (sym: string) => Promise<string | null>
   instruments: Instrument[]; discovery: Discovery[]; datasets: Dataset[]
   instrument: Instrument | null; setInstrumentId: (id: string) => void
   data: DataRequest; setData: (d: DataRequest) => void
@@ -33,6 +35,9 @@ export function MarketSection(p: Props) {
   const inst = p.instrument
   const dsForInst = p.datasets.filter((d) => inst && d.instrument_id === inst.id)
   const canBinance = !!inst?.data_sources.includes('binance_api')
+  const canTD = !!inst?.data_sources.includes('twelvedata')
+  const [addSym, setAddSym] = useState('')
+  const [addErr, setAddErr] = useState<string | null>(null)
   const selectedDs = dsForInst.find((d) => d.id === p.data.dataset_id)
   const isRolled = inst?.instrument_type === 'expiring_future' && selectedDs?.series_type === 'per_contract'
   const update = (patch: Partial<DataRequest>) => { p.setData({ ...p.data, ...patch }); p.setCheck(null) }
@@ -61,7 +66,7 @@ export function MarketSection(p: Props) {
         )}
         {group === 'gold' && (
           <div className="note small">
-            COMEX gold futures (GC, MGC) need CSV data. On Binance, <code>XAU</code> perpetuals track the gold price; <code>PAXG</code>/<code>XAUT</code>{' '}
+            COMEX gold futures (GC, MGC) need CSV data; the gold ETF GLD is under US stocks. On Binance, <code>XAU</code> perpetuals track the gold price; <code>PAXG</code>/<code>XAUT</code>{' '}
             perpetuals track gold-backed <em>tokens</em>, which can deviate from spot gold. Binance items appear only if listed in Binance's live exchangeInfo.
           </div>
         )}
@@ -69,6 +74,16 @@ export function MarketSection(p: Props) {
           d.ok ? (d.stale ? <div key={d.market} className="note warning small">Binance {d.market.toUpperCase()} list is from cache ({fmtDate(d.fetched_at)}); refresh failed: {d.error}</div> : null)
             : <div key={d.market} className="note warning small">Binance {d.market === 'usdm' ? 'USDⓈ-M' : 'COIN-M'} contracts could not be discovered: {(d.error ?? 'unknown error').replace(/\.$/, '')}. They are not listed rather than guessed.</div>
         ))}
+        {group === 'stocks' && (
+          <div className="stack">
+            <div className="note small">US stocks and ETFs use the free <b>Twelve Data</b> API (add the key in Settings), or your own CSV. Whole shares only; dividends and borrow fees are not modelled.</div>
+            <div className="row">
+              <input placeholder="Add any ticker, e.g. TSLA" value={addSym} onChange={(e) => setAddSym(e.target.value.toUpperCase())} style={{ flex: 1 }} />
+              <button className="btn" disabled={!addSym} onClick={async () => { setAddErr(await p.addInstrument(addSym)); setAddSym('') }}>Add</button>
+            </div>
+            {addErr && <div className="note error small">{addErr}</div>}
+          </div>
+        )}
         <div className="row">
           <input placeholder="Search symbol…" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: 1 }} />
           <button className="btn small" onClick={p.onRefresh} disabled={p.refreshing}>{p.refreshing ? <span className="spinner" /> : 'Refresh Binance list'}</button>
@@ -79,7 +94,7 @@ export function MarketSection(p: Props) {
             <div key={i.id} className={`inst-item${inst?.id === i.id ? ' sel' : ''}`} onClick={() => { p.setInstrumentId(i.id); p.setCheck(null) }}>
               <span className="sym">{i.symbol}</span>
               <span className="small">{i.name}<div className="muted">{i.exchange}</div></span>
-              <span className="row">{i.synthetic ? <span className="badge synthetic">synthetic</span> : i.data_sources.includes('binance_api') ? <span className="badge free">free API</span> : <span className="badge csv">CSV</span>}</span>
+              <span className="row">{i.synthetic ? <span className="badge synthetic">synthetic</span> : i.data_sources.includes('binance_api') ? <span className="badge free">free API</span> : i.data_sources.includes('twelvedata') ? <span className="badge cyan">free key</span> : <span className="badge csv">CSV</span>}</span>
             </div>
           ))}
           {list.length > 300 && <div className="muted small" style={{ padding: 8 }}>{list.length - 300} more — refine the search.</div>}
@@ -94,11 +109,12 @@ export function MarketSection(p: Props) {
             <hr style={{ border: 'none', borderTop: '1px solid var(--line)', width: '100%' }} />
             <div className="grid2">
               <label className="f">Data source
-                <select value={p.data.source === 'binance' ? 'binance' : (p.data.dataset_id ?? '')} onChange={(e) => {
+                <select value={p.data.source === 'binance' || p.data.source === 'twelvedata' ? p.data.source : (p.data.dataset_id ?? '')} onChange={(e) => {
                   const v = e.target.value
-                  update(v === 'binance' ? { source: 'binance', dataset_id: null } : { source: 'dataset', dataset_id: v || null })
+                  update(v === 'binance' ? { source: 'binance', dataset_id: null } : v === 'twelvedata' ? { source: 'twelvedata', dataset_id: null } : { source: 'dataset', dataset_id: v || null })
                 }}>
                   {canBinance && <option value="binance">Binance public API (free, live download)</option>}
+                  {canTD && <option value="twelvedata">Twelve Data API (free key)</option>}
                   <option value="">{dsForInst.length ? '— choose an imported dataset —' : '— no imported dataset —'}</option>
                   {dsForInst.map((d) => <option key={d.id} value={d.id}>{d.synthetic ? '[SYNTHETIC] ' : ''}{d.original_filename} · {d.timeframe} · {d.first_bar.slice(0, 10)}→{d.last_bar.slice(0, 10)}</option>)}
                 </select>
@@ -111,7 +127,7 @@ export function MarketSection(p: Props) {
               <label className="f">Start (UTC)<input type="date" value={p.data.start ?? ''} onChange={(e) => update({ start: e.target.value })} /></label>
               <label className="f">End (UTC, exclusive)<input type="date" value={p.data.end ?? ''} onChange={(e) => update({ end: e.target.value })} /></label>
             </div>
-            {!canBinance && dsForInst.length === 0 && (
+            {!canBinance && !canTD && dsForInst.length === 0 && (
               <div className="note warning small">No data available for {inst.symbol} yet. {inst.data_availability} Use <strong>Data import</strong> (top bar) to add a CSV.</div>
             )}
             {isRolled && (
