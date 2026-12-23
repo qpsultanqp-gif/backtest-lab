@@ -178,3 +178,32 @@ def test_start_hours_and_cycle_loss_stop():
     assert pd.Timestamp(c["entry_time"]).hour == 2              # no start before 02:00
     assert c["exit_reason"] == "cycle_loss_stop"
     assert abs(c["net_pnl"] - (-100.0)) < 1e-6                  # 1% of 10,000 = 100: stopped at 90 (10 units x 10)
+
+
+def test_trailing_take_profit_follows_breakout():
+    # leg1 long @100 (A=100, B=90), upper TP=110. Price runs to 125 then falls to 112: trail 5 -> exit at 120
+    rows = [(100, 100, 100, 100), (100, 125, 100, 125), (125, 125, 112, 112)]
+    s = zone(trail_after_tp=True, trail_points=5, restart=False)
+    _, rep = ZoneRecoveryEngine(I, s, CFG).run(bars(rows), None)
+    c = rep["cycles"][0]
+    assert c["exit_reason"] == "trailing_stop" and c["trailed"]
+    assert abs(c["exit_price"] - 120) < 1e-9 and abs(c["net_pnl"] - 20) < 1e-9   # vs +10 with a fixed TP
+
+
+def test_trailing_lock_tp_exits_at_tp_level_on_reversal():
+    # touches 110.5 then reverses hard: with lock, exit at the TP level (110), not peak-trail (105.5)
+    rows = [(100, 100, 100, 100), (100, 110.5, 100, 110.5), (110.5, 110.5, 101, 101)]
+    _, rep = ZoneRecoveryEngine(I, zone(trail_after_tp=True, trail_points=5, restart=False), CFG).run(bars(rows), None)
+    assert abs(rep["cycles"][0]["exit_price"] - 110) < 1e-9
+    _, rep2 = ZoneRecoveryEngine(I, zone(trail_after_tp=True, trail_points=5, trail_lock_tp=False, restart=False), CFG).run(bars(rows), None)
+    assert abs(rep2["cycles"][0]["exit_price"] - 105.5) < 1e-9
+
+
+def test_trailing_works_on_downside_breakout():
+    # long @100, short leg 2 @90 (B), lower TP = 80; falls to 70 then bounces to 78: trail 5 -> exit 75
+    rows = [(100, 100, 100, 100), (100, 100, 70, 70), (70, 78, 70, 78)]
+    _, rep = ZoneRecoveryEngine(I, zone(trail_after_tp=True, trail_points=5, restart=False), CFG).run(bars(rows), None)
+    c = rep["cycles"][0]
+    assert c["exit_reason"] == "trailing_stop" and abs(c["exit_price"] - 75) < 1e-9
+    # long 1 @100 -> 75 = -25 ; short 2 @90 -> 75 = +30  => +5 (fixed TP at 80 would give -20 + 20 = 0)
+    assert abs(c["net_pnl"] - 5) < 1e-9

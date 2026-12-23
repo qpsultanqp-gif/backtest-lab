@@ -82,15 +82,18 @@ def describe_zone(s: Strategy) -> dict[str, str]:
         "direction": "Long and short (both legs can be open at once)",
         "entry_long": start if fd >= 0 else f"Buy when an open short moves the recovery gap ({gap_txt}) against it",
         "entry_short": (f"Go short when an open long moves the recovery gap ({gap_txt}) against it" if fd >= 0 else start),
-        "exit_long": f"Close ALL legs when price reaches the upper TakeProfit ({tp_txt} above the upper line)",
-        "exit_short": f"Close ALL legs when price reaches the lower TakeProfit ({tp_txt} below the lower line)",
+        "exit_long": (f"Upper TakeProfit ({tp_txt} above the upper line): " + ("start trailing" if z.trail_after_tp else "close ALL legs")),
+        "exit_short": (f"Lower TakeProfit ({tp_txt} below the lower line): " + ("start trailing" if z.trail_after_tp else "close ALL legs")),
         "stop_loss": "; ".join(stops),
         "take_profit": f"{tp_txt} beyond the zone" + ("" if z.gap_mode == "atr" else f" (1 point = {ps})"),
         "sizing": f"Lots per leg: {seq} (1 lot = {z.units_per_lot:g} units)",
         "time_exit": f"{z.max_cycle_hours:g} hours per cycle" if z.max_cycle_hours else "none",
         "indicators": f"daily ATR({z.atr_days})" if z.gap_mode == "atr" else "none",
         "reversal": "n/a",
-        "trailing_stop": "none",
+        "trailing_stop": (("After either TakeProfit is crossed, trail a stop "
+                           + (f"{z.trail_atr_mult:g} x daily ATR" if z.gap_mode == "atr" else f"{z.trail_points:g} points")
+                           + " behind the best price" + (", never below the TakeProfit line" if z.trail_lock_tp else "")
+                           + "; close ALL legs when it is hit") if z.trail_after_tp else "none"),
     }
 
 

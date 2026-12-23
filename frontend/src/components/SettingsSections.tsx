@@ -211,6 +211,21 @@ export function ZoneSection({ strategy, onChange, inst }: { strategy: Strategy; 
           <label className="f">Take profit (points beyond the zone)<input type="number" min={0} step="any" value={z.take_profit_points} onChange={num('take_profit_points')} />
             <span className="hint">= {(z.take_profit_points * ps).toLocaleString()} in price</span></label>
         </>}
+        <label className="f">Trailing take-profit
+          <select value={z.trail_after_tp ? 'on' : 'off'} onChange={(e) => set({ trail_after_tp: e.target.value === 'on' })}>
+            <option value="off">Off: close at the take-profit</option>
+            <option value="on">On: trail after crossing it (up or down)</option>
+          </select></label>
+        {z.trail_after_tp && <>
+          {(z.gap_mode ?? 'points') === 'atr'
+            ? <label className="f">Trail distance (x daily ATR)<input type="number" min={0} step="any" value={z.trail_atr_mult ?? 0.2} onChange={num('trail_atr_mult')} /></label>
+            : <label className="f">Trail distance (points)<input type="number" min={0} step="any" value={z.trail_points ?? 200} onChange={num('trail_points')} /></label>}
+          <label className="f">Lock take-profit level
+            <select value={(z.trail_lock_tp ?? true) ? 'on' : 'off'} onChange={(e) => set({ trail_lock_tp: e.target.value === 'on' })}>
+              <option value="on">On: stop never below the TP line (recommended)</option>
+              <option value="off">Off</option>
+            </select></label>
+        </>}
         <label className="f">Cycle loss cap (% of equity)<input type="number" min={0} step="any" value={z.cycle_stop_pct ?? ''} placeholder="none" onChange={num('cycle_stop_pct')} />
           <span className="hint">closes the whole cycle at this loss</span></label>
         <label className="f">Point size (price per point)<input type="number" min={0} step="any" value={z.point_size ?? ''} placeholder={String(inst?.tick_size ?? 0.01)} onChange={num('point_size')} />

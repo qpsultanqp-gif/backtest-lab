@@ -59,6 +59,11 @@ class Cycle:
     peak_notional: float = 0.0
     gap: float = 0.0
     tp: float = 0.0
+    trail: float = 0.0
+    trail_dir: int = 0          # +1 after crossing the upper TP, -1 after the lower TP, 0 = not trailing
+    trail_floor: float = 0.0    # the TP level that was crossed
+    peak: float = 0.0
+    tp_touched_at: float = 0.0
 
 
 class ZoneRecoveryEngine:
@@ -167,18 +172,18 @@ class ZoneRecoveryEngine:
                 a = atr_bar[i]
                 if np.isnan(a) or a <= 0:
                     return None
-                return d, z.gap_atr_mult * a, z.tp_atr_mult * a
-            return d, self.gap, self.tp
+                return d, z.gap_atr_mult * a, z.tp_atr_mult * a, z.trail_atr_mult * a
+            return d, self.gap, self.tp, z.trail_points * self.ps
 
         def start_cycle(i: int, raw_level: float, gapped: bool) -> None:
             nonlocal cyc, cash, next_id
             prm = cycle_params(i)
             if prm is None:
                 return
-            d, gap, tpd = prm
+            d, gap, tpd, trl = prm
             A = raw_level if d > 0 else raw_level + gap
             B = A - gap
-            cyc = Cycle(id=next_id, start_time=idx[i], start_bar=i, A=A, B=B, first_dir=d, equity_at_start=cash, gap=gap, tp=tpd)
+            cyc = Cycle(id=next_id, start_time=idx[i], start_bar=i, A=A, B=B, first_dir=d, equity_at_start=cash, gap=gap, tp=tpd, trail=trl)
             next_id += 1
             add_leg(i, d, raw_level, gapped)
 
@@ -233,6 +238,8 @@ class ZoneRecoveryEngine:
             counters["cycles"] += 1
             if reason == "cycle_take_profit":
                 counters["cycles_take_profit"] += 1
+            elif reason == "trailing_stop":
+                counters["cycles_take_profit"] += 1
             elif reason in ("max_legs_stop", "cycle_loss_stop", "cycle_time_stop"):
                 counters["cycles_stopped"] += 1
             elif reason == "end_of_data":
@@ -243,7 +250,8 @@ class ZoneRecoveryEngine:
                 "duration_hours": (idx[i] - cyc.start_time).total_seconds() / 3600, "bars_held": i - cyc.start_bar + 1,
                 "legs": cyc.max_legs, "peak_gross_lots": round(cyc.peak_gross_lots, 6), "peak_net_lots": round(cyc.peak_net_lots, 6),
                 "peak_notional": cyc.peak_notional, "worst_open_pnl": cyc.worst_open_pnl,
-                "upper_line": cyc.A, "lower_line": cyc.B, "gap": cyc.gap, "tp": cyc.tp, "exit_reason": reason, "exit_price": raw,
+                "upper_line": cyc.A, "lower_line": cyc.B, "gap": cyc.gap, "tp": cyc.tp, "trailed": cyc.trail_dir != 0,
+                "beyond_tp": (abs(raw - cyc.tp_touched_at) if cyc.trail_dir else 0.0), "exit_reason": reason, "exit_price": raw,
                 "gross_pnl": gross_total, "fees": fees_total, "funding": fund_total, "slippage_cost": slip_total,
                 "net_pnl": net, "return_pct": net / cyc.equity_at_start * 100 if cyc.equity_at_start > 0 else None,
             })
@@ -259,6 +267,21 @@ class ZoneRecoveryEngine:
             up = b > a
             cur = a
             for _ in range(60):
+                if cyc is not None and cyc.trail_dir:
+                    # trailing after a TakeProfit cross: favourable moves raise the stop, adverse moves may hit it
+                    fav = (up and cyc.trail_dir > 0) or ((not up) and cyc.trail_dir < 0)
+                    if fav:
+                        cyc.peak = max(cyc.peak, b) if cyc.trail_dir > 0 else min(cyc.peak, b)
+                        return
+                    stop = cyc.peak - cyc.trail if cyc.trail_dir > 0 else cyc.peak + cyc.trail
+                    if z.trail_lock_tp:
+                        stop = max(stop, cyc.trail_floor) if cyc.trail_dir > 0 else min(stop, cyc.trail_floor)
+                    hit = (b <= stop <= cur and b < cur) if cyc.trail_dir > 0 else (cur <= stop <= b and b > cur)
+                    if hit or (gap_seg and ((cyc.trail_dir > 0 and b <= stop) or (cyc.trail_dir < 0 and b >= stop))):
+                        close_cycle(i, b if gap_seg else stop, "trailing_stop", limit=False)
+                        cur = stop
+                        continue  # flat now; a new cycle may start on a later bar
+                    return
                 levels: list[tuple[float, str]] = []
                 if cyc is None:
                     if armed and z.start == "price_level" and not ruined and win[i]:
@@ -287,7 +310,13 @@ class ZoneRecoveryEngine:
                 if kind == "start":
                     start_cycle(i, fill, gap_seg)
                 elif kind == "tp":
-                    close_cycle(i, fill, "cycle_take_profit", limit=True)
+                    if z.trail_after_tp:
+                        cyc.trail_dir = 1 if up else -1
+                        cyc.trail_floor = p
+                        cyc.peak = fill
+                        cyc.tp_touched_at = p
+                    else:
+                        close_cycle(i, fill, "cycle_take_profit", limit=True)
                 else:
                     if len(cyc.legs) < len(self.qtys):
                         add_leg(i, 1 if up else -1, fill, gap_seg)

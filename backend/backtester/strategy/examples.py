@@ -120,3 +120,18 @@ EXAMPLES.append(
                   "zone_recovery": {"first_direction": "long", "start": "immediate", "gap_mode": "atr", "gap_atr_mult": 0.45, "tp_atr_mult": 0.45,
                                     "atr_days": 14, "lot_sequence": [0.01, 0.02, 0.04, 0.08, 0.16, 0.32], "units_per_lot": 100,
                                     "after_max_legs": "close_cycle", "cycle_stop_pct": 20}}})
+
+EXAMPLES.append(
+    {"id": "sa94_adaptive_zone_trailing", "title": "SA94 Adaptive Zone Recovery + Trailing (gold)", "category": "Recovery / hedging", "level": "Advanced",
+     "markets": "Spot gold FX:XAUUSD (also XAUUSDT)", "timeframe": "1m",
+     "text": "SA94 Adaptive Zone Recovery with a trailing take-profit: when price crosses the upper or lower TakeProfit the cycle stays open and a stop "
+             "trails 0.2 x the 14-day average daily range behind the best price, never below the TakeProfit line; all legs close when it is hit.",
+     "explain": "HIGH RISK. Same zone engine (gap and TP = 0.45 x daily ATR, 6 legs 0.01-0.32 lots, 20% cycle loss cap) plus a locked trailing take-profit "
+                "that lets breakouts run in either direction. Run it on 1m bars.",
+     "tested": "1m bars, standard-account costs, $10k, 2022-2026: +129%, max DD -14% (fixed TP: +101%, -22%); no losing year. Every locked trail distance "
+               "tested (0.1-0.5 x ATR) beat the fixed TP. Settings were chosen on the full 5 years: forward-test on demo first. Swap and margin calls not modelled.",
+     "strategy": {"mode": "zone_recovery", "name": "SA94 Adaptive Zone Recovery + Trailing (gold)", "timeframe": "1m",
+                  "zone_recovery": {"first_direction": "long", "start": "immediate", "gap_mode": "atr", "gap_atr_mult": 0.45, "tp_atr_mult": 0.45,
+                                    "atr_days": 14, "lot_sequence": [0.01, 0.02, 0.04, 0.08, 0.16, 0.32], "units_per_lot": 100,
+                                    "after_max_legs": "close_cycle", "cycle_stop_pct": 20,
+                                    "trail_after_tp": True, "trail_atr_mult": 0.2, "trail_lock_tp": True}}})

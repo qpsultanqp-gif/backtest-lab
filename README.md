@@ -182,3 +182,8 @@ See **[docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md)** for the execution model, metr
 - `first_direction: "trend"` (prior day's close vs EMA), `start_hours` + `start_tz` + `no_start_weekdays` (when new cycles may start), `cycle_stop_pct` (loss cap per cycle, % of equity), `max_cycle_hours`.
 - Library → **SA94 Adaptive Zone Recovery (gold)**, built from 5 years of XAUUSD 1-minute data, with its test results on the card.
 - Bar limit per run raised to 3,000,000 so 5 years of 1-minute data can be tested in one run.
+
+## v2.5 — trailing take-profit for zone recovery
+
+- `trail_after_tp`: when price crosses the upper or lower TakeProfit, the cycle stays open and a stop trails the move (`trail_atr_mult` x daily ATR in adaptive mode, or `trail_points`). With `trail_lock_tp` (default) the stop never goes below the TakeProfit line it crossed. All legs close together when it is hit.
+- Library → **SA94 Adaptive Zone Recovery + Trailing (gold)**: 2022-2026 on 1m XAUUSD with standard costs +129%, max drawdown -14% (fixed TP: +101%, -22%).

@@ -208,6 +208,11 @@ class ZoneRecoveryConfig(BaseModel):
     cycle_stop_pct: float | None = Field(
         default=None, gt=0, le=100, description="Close the whole cycle if its open loss reaches this % of equity at cycle start")
     max_cycle_hours: float | None = Field(default=None, gt=0, le=10000, description="Close a cycle still open after this many hours")
+    # trailing take-profit: when price crosses a TakeProfit level (up or down) the cycle is NOT closed; a stop trails the move
+    trail_after_tp: bool = Field(default=False, description="Trail a stop after either TakeProfit level is crossed instead of closing there")
+    trail_atr_mult: float = Field(default=0.2, gt=0, le=20, description="Trail distance = this x daily ATR (atr gap mode)")
+    trail_points: float = Field(default=200, gt=0, description="Trail distance in points (points gap mode)")
+    trail_lock_tp: bool = Field(default=True, description="The trailing stop never goes below the TakeProfit level it crossed")
 
     @field_validator("lot_sequence")
     @classmethod
