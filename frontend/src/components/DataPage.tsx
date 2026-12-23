@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api, fmtDate, type Dataset, type Instrument } from '../api'
 import { Warnings } from './common'
 
-const TZS = ['UTC', 'America/New_York', 'America/Chicago', 'Europe/London', 'Asia/Singapore', 'Asia/Tokyo']
+const TZS: [string, string][] = [['UTC', 'UTC'], ['MT5_SERVER_NY+7', 'MT4/MT5 broker server time (UTC+2 winter / +3 summer)'], ['America/New_York', 'America/New_York'], ['America/Chicago', 'America/Chicago'], ['Europe/London', 'Europe/London'], ['Europe/Athens', 'Europe/Athens (EET)'], ['Etc/GMT+5', 'EST without daylight saving (HistData files)'], ['Asia/Singapore', 'Asia/Singapore'], ['Asia/Tokyo', 'Asia/Tokyo']]
 
 export function DataPage({ instruments, datasets, reload, timeframes }: { instruments: Instrument[]; datasets: Dataset[]; reload: () => void; timeframes: string[] }) {
   const importable = instruments.filter((i) => !i.synthetic && (i.venue === 'cme' || i.venue === 'ice' || i.groups.includes('gold') || i.groups.includes('dollar_index')))
@@ -70,7 +70,7 @@ export function DataPage({ instruments, datasets, reload, timeframes }: { instru
                 <select value={tsIs} onChange={(e) => setTsIs(e.target.value)}><option value="open">open</option><option value="close">close</option></select>
               </label>
               <label className="f">Time zone of naive timestamps
-                <select value={tz} onChange={(e) => setTz(e.target.value)}>{TZS.map((z) => <option key={z}>{z}</option>)}</select>
+                <select value={tz} onChange={(e) => setTz(e.target.value)}>{TZS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
               </label>
               <label className="f">Bar timeframe
                 <select value={tf} onChange={(e) => setTf(e.target.value)}><option value="">Detect automatically</option>{timeframes.map((t) => <option key={t}>{t}</option>)}</select>

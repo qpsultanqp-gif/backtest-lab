@@ -34,7 +34,7 @@ export function SourceBadge({ kind }: { kind: string }) {
 }
 
 export const typeLabel = (i: Instrument) =>
-  i.instrument_type === 'expiring_future' ? 'Expiring future' : i.instrument_type === 'perpetual' ? 'Perpetual future' : i.instrument_type === 'stock' ? 'Stock / ETF' : 'Delivery (quarterly) future'
+  i.instrument_type === 'expiring_future' ? 'Expiring future' : i.instrument_type === 'perpetual' ? 'Perpetual future' : i.instrument_type === 'stock' ? 'Stock / ETF' : i.instrument_type === 'spot_fx' ? 'Spot FX / CFD' : 'Delivery (quarterly) future'
 
 export function InstrumentSpec({ inst }: { inst: Instrument }) {
   return (

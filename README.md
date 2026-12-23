@@ -163,3 +163,15 @@ See **[docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md)** for the execution model, metr
 - **Level stop**: `stop_loss: {"type": "level", "long_level": "asia.low", "short_level": "asia.high"}` puts the stop at an indicator value (e.g. the other side of a range). R-multiple targets use that distance.
 - **Max entries per day** (UTC calendar day).
 - Library → **Gold sessions**: NY session momentum, Asian-range (London) breakout, NY opening-range breakout. Each card shows its two-year test result, including the failures.
+
+## v2.3 — FX broker data (MT5 / MT4 / HistData) and spot gold
+
+- New instrument **FX:XAUUSD** (spot gold vs USD, FX broker / CFD): no expiry, no funding, FX hours (Sun 18:00 – Fri 17:00 New York). Quantity is in ounces: 1 MT5 lot = 100 oz.
+- CSV import now reads **MetaTrader 5 "Export Bars"** files directly (tab-separated, `<DATE> <TIME> ... <TICKVOL> <SPREAD>`, UTF-16 or UTF-8), MetaTrader 4 History Center exports, and HistData files.
+- Time zone **"MT4/MT5 broker server time (UTC+2 winter / +3 summer)"** converts the usual "New York close" broker server clock to UTC, following US daylight-saving dates.
+
+### Getting 5 years of XAUUSD from MT5
+1. In MT5 press **Ctrl+U** (View → Symbols) → select **XAUUSD** → **Bars** tab.
+2. Pick the timeframe (M15 or H1 for multi-year tests), set the start date 5 years back and the end date to today, click **Request**.
+3. Click **Export Bars** and save the CSV.
+4. Backtest Lab → **Data** → Import CSV → instrument **FX:XAUUSD** → time zone **MT4/MT5 broker server time** (check your broker's server time; most use UTC+2/+3) → timestamps are **bar open** → import.

@@ -17,7 +17,7 @@ from typing import Literal
 import pandas as pd
 from pydantic import BaseModel, Field
 
-InstrumentType = Literal["expiring_future", "perpetual", "delivery_future", "stock"]
+InstrumentType = Literal["expiring_future", "perpetual", "delivery_future", "stock", "spot_fx"]
 
 
 class DateRange(BaseModel):
@@ -31,7 +31,7 @@ class Instrument(BaseModel):
     symbol: str
     name: str
     exchange: str
-    venue: Literal["cme", "ice", "binance_usdm", "binance_coinm", "stock", "dev"]
+    venue: Literal["cme", "ice", "binance_usdm", "binance_coinm", "stock", "fx", "dev"]
     instrument_type: InstrumentType
     groups: list[str] = Field(default_factory=list)
     underlying: str
@@ -96,6 +96,19 @@ STATIC_FUTURES: list[Instrument] = [
         spec_source="https://www.cmegroup.com/trading/metals/files/PM264-e-micro-gold-and-silver-futures.pdf",
         spec_checked=CHECKED,
         notes=["Listed for Feb/Apr/Jun/Aug/Oct/Dec delivery. Last trade: third-last business day of the delivery month."],
+    ),
+    Instrument(
+        id="FX:XAUUSD", symbol="XAUUSD", name="Spot gold vs US dollar (FX broker / CFD)",
+        exchange="OTC FX market (broker quotes, e.g. Dukascopy)", venue="fx", instrument_type="spot_fx",
+        groups=["gold"], underlying="Gold (1 troy oz)", quote_currency="USD", settlement_currency="USD",
+        contract_multiplier=1, tick_size=0.01, tick_value=0.01, min_qty=1, qty_step=1,
+        trading_hours="Sun 18:00 - Fri 17:00 New York, daily break 17:00-18:00", timezone="America/New_York",
+        data_sources=["csv"],
+        data_availability="Import a broker CSV (e.g. Dukascopy history). Quantity is in ounces: 1 MT4/MT5 lot = 100 oz, 0.01 lot = 1 oz.",
+        spec_source="https://www.dukascopy.com/swiss/english/marketwatch/historical/",
+        spec_checked=CHECKED,
+        notes=["Spot/CFD: no expiry and no funding. Overnight swap is not modelled; model costs with spread and commission.",
+               "Broker prices differ slightly between brokers; results are approximate for any single broker."],
     ),
     Instrument(
         id="CME:NQ", symbol="NQ", name="E-mini Nasdaq-100 futures",

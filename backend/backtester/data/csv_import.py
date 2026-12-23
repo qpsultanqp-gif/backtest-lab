@@ -61,12 +61,79 @@ class CsvImportError(ValueError):
 
 
 def _lower_cols(df: pd.DataFrame) -> pd.DataFrame:
-    df.columns = [re.sub(r"\s+", "_", str(c).strip().lower()) for c in df.columns]
+    df.columns = [re.sub(r"\s+", "_", str(c).strip().strip("<>").strip().lower()) for c in df.columns]
     return df
+
+
+# Broker-terminal time zones that have no single IANA name.
+# Most MT4/MT5 brokers run "New York close" server time: UTC+2 in winter, UTC+3 in summer, switching on US DST dates,
+# so server time = New York time + 7 hours.
+SPECIAL_TZ = {"MT5_SERVER_NY+7": ("America/New_York", 7)}
+BROKER_TZ_LABELS = {"MT5_SERVER_NY+7": "MT4/MT5 broker server time (UTC+2 winter / UTC+3 summer)"}
+
+
+def valid_timezone(tz: str) -> bool:
+    if tz in SPECIAL_TZ:
+        return True
+    import zoneinfo
+    try:
+        zoneinfo.ZoneInfo(tz)
+        return True
+    except Exception:
+        return False
+
+
+def _decode(content: bytes) -> str:
+    """MT5 exports can be UTF-16 (with BOM); others UTF-8 or ANSI."""
+    if content[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return content.decode("utf-16")
+    if content[:3] == b"\xef\xbb\xbf":
+        return content[3:].decode("utf-8")
+    try:
+        return content.decode("utf-8")
+    except UnicodeDecodeError:
+        return content.decode("latin-1")
+
+
+_DATE_START = re.compile(r"^\s*\d{4}[.\-/]?\d{2}[.\-/]?\d{2}")
+
+
+def _read_table(content: bytes) -> pd.DataFrame:
+    """Read standard CSV plus MetaTrader 4/5 and HistData exports (tab/semicolon/comma, with or without header)."""
+    text = _decode(content)
+    first = next((ln for ln in text.splitlines() if ln.strip()), "")
+    sep = "\t" if "\t" in first else (";" if first.count(";") >= 3 else ",")
+    if _DATE_START.match(first):  # no header row: MT4 History Center or HistData
+        cells = first.split(sep)
+        if len(cells) >= 6 and re.fullmatch(r"\s*\d{1,2}:\d{2}(:\d{2})?\s*", cells[1]):
+            names = ["date", "time", "open", "high", "low", "close", "volume", "x1", "x2"][:len(cells)]
+        else:
+            names = ["timestamp", "open", "high", "low", "close", "volume", "x1", "x2"][:len(cells)]
+        df = pd.read_csv(io.StringIO(text), sep=sep, header=None, names=names, dtype=str)
+    else:
+        df = pd.read_csv(io.StringIO(text), sep=sep, dtype=str)
+    df = _lower_cols(df)
+    if "volume" not in df.columns:
+        for alt in ("tickvol", "tick_volume", "vol", "real_volume"):
+            if alt in df.columns:
+                df = df.rename(columns={alt: "volume"})
+                break
+    return df
+
+
+def _normalise_ts_text(s: pd.Series) -> pd.Series:
+    s = s.astype(str).str.strip()
+    # MT4/MT5: 2021.12.20 00:00[:00]  ->  2021-12-20 00:00[:00]
+    s = s.str.replace(r"^(\d{4})\.(\d{2})\.(\d{2})", r"\1-\2-\3", regex=True)
+    # HistData: 20211220 000000  ->  2021-12-20 00:00:00
+    s = s.str.replace(r"^(\d{4})(\d{2})(\d{2})[ T](\d{2})(\d{2})(\d{2})$", r"\1-\2-\3 \4:\5:\6", regex=True)
+    return s
 
 
 def parse_timestamps(raw: pd.Series, tz: str) -> pd.DatetimeIndex:
     s = raw.copy()
+    if not pd.api.types.is_numeric_dtype(s) and not s.astype(str).str.fullmatch(r"\d{9,13}(\.\d+)?").all():
+        s = _normalise_ts_text(s)
     if pd.api.types.is_numeric_dtype(s) or s.astype(str).str.fullmatch(r"\d{9,13}(\.\d+)?").all():
         v = pd.to_numeric(s)
         unit = "ms" if v.abs().median() > 1e11 else "s"
@@ -76,6 +143,9 @@ def parse_timestamps(raw: pd.Series, tz: str) -> pd.DatetimeIndex:
     except (ValueError, TypeError) as e:
         raise CsvImportError(f"Could not parse timestamps (e.g. '{s.iloc[0]}'): {e}") from e
     idx = pd.DatetimeIndex(idx)
+    if idx.tz is None and tz in SPECIAL_TZ:
+        base, shift = SPECIAL_TZ[tz]
+        idx = (idx - pd.Timedelta(hours=shift)).tz_localize(base, ambiguous="infer", nonexistent="shift_forward")
     if idx.tz is None:
         try:
             idx = idx.tz_localize(tz, ambiguous="infer", nonexistent="shift_forward")
@@ -88,12 +158,11 @@ def read_bars_csv(content: bytes, source_timezone: str = "UTC", timestamp_is: st
                   timeframe: str | None = None) -> tuple[pd.DataFrame, str, list[DataWarning]]:
     warns: list[DataWarning] = []
     try:
-        df = pd.read_csv(io.BytesIO(content), comment=None)
+        df = _read_table(content)
     except Exception as e:
         raise CsvImportError(f"Not a readable CSV file: {e}") from e
     if df.empty:
         raise CsvImportError("The CSV file has no rows.")
-    df = _lower_cols(df)
     tcol = "date" if ("date" in df.columns and "time" in df.columns) else next((c for c in TIME_COLS if c in df.columns), None)
     if tcol is None:
         raise CsvImportError(f"No timestamp column. Expected one of: {', '.join(TIME_COLS)}. Found: {', '.join(df.columns)}")

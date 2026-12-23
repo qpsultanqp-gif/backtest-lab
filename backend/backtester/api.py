@@ -36,7 +36,7 @@ async def _lifespan(_app):
     yield
 
 
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.3.0"
 app = FastAPI(title="Backtest Lab", version=APP_VERSION, lifespan=_lifespan,
               description="Historical strategy research. Hypothetical results only; no live trading.")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -109,8 +109,9 @@ async def upload_dataset(
         raise HTTPException(413, "File too large (200 MB limit).")
     fcontent = await funding_file.read() if funding_file is not None else None
     try:
-        import zoneinfo
-        zoneinfo.ZoneInfo(source_timezone)
+        from .data.csv_import import valid_timezone
+        if not valid_timezone(source_timezone):
+            raise ValueError(f"Unknown time zone '{source_timezone}'")
         meta = save_dataset(content, file.filename or "upload.csv", instrument_id, series_type, source_description,
                             source_timezone, timestamp_is, timeframe or None, fcontent or None)
     except (CsvImportError, ValueError, KeyError) as e:

@@ -6,6 +6,7 @@ const GROUPS: { id: string; label: string; test: (i: Instrument) => boolean }[] 
   { id: 'gold', label: 'Gold', test: (i) => i.groups.includes('gold') },
   { id: 'nasdaq', label: 'Nasdaq', test: (i) => i.groups.includes('nasdaq') },
   { id: 'dollar', label: 'Dollar', test: (i) => i.groups.includes('dollar_index') },
+  { id: 'fx', label: 'FX / spot gold', test: (i) => i.venue === 'fx' },
   { id: 'stocks', label: 'US stocks', test: (i) => i.venue === 'stock' },
   { id: 'usdm', label: 'Binance USDⓈ-M', test: (i) => i.venue === 'binance_usdm' },
   { id: 'coinm', label: 'Binance COIN-M', test: (i) => i.venue === 'binance_coinm' },
