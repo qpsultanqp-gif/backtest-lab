@@ -104,3 +104,19 @@ EXAMPLES.extend([
      "tested": "Lost in both years: 2026 -40.2%, 2025 -36.0% (PF 0.4). Kept as a reference for what fails.",
      "strategy": ny_orb(9.5, 10.0, tf="15m")},
 ])
+
+EXAMPLES.append(
+    {"id": "sa94_adaptive_zone", "title": "SA94 Adaptive Zone Recovery (gold)", "category": "Recovery / hedging", "level": "Advanced",
+     "markets": "Spot gold FX:XAUUSD (also XAUUSDT)", "timeframe": "1m",
+     "text": "Zone recovery whose gap and take-profit follow gold's volatility: both are 0.45 x the 14-day average daily range, fixed when "
+             "each cycle starts. First leg buy; hedge legs 0.01, 0.02, 0.04, 0.08, 0.16, 0.32 lots (6 legs); after the 6th leg the next trigger "
+             "closes the cycle; any cycle losing 20% of equity is closed. A new cycle starts right after the previous one ends.",
+     "explain": "HIGH RISK. Built from 5 years of XAUUSD 1-minute data. A fixed $ gap fails because gold's daily range grew 5x from 2022 to 2026; "
+                "scaling to ATR keeps the structure constant. Run it on 1m bars: coarser bars make zone results unreliable.",
+     "tested": "1m bars, standard-account costs (0.23 spread + slippage), $10k: 2022-2026 +101%, max DD -22%, ~1.9 cycles/day, worst cycle -$2,334. "
+               "All 6-leg settings from 0.35 to 0.5 x ATR were profitable in both 2022-24 and 2025-26, but the 6-leg choice was made after "
+               "seeing 2025-26, and the 8-leg setting picked in advance lost 30% there. Swap and margin calls are not modelled.",
+     "strategy": {"mode": "zone_recovery", "name": "SA94 Adaptive Zone Recovery (gold)", "timeframe": "1m",
+                  "zone_recovery": {"first_direction": "long", "start": "immediate", "gap_mode": "atr", "gap_atr_mult": 0.45, "tp_atr_mult": 0.45,
+                                    "atr_days": 14, "lot_sequence": [0.01, 0.02, 0.04, 0.08, 0.16, 0.32], "units_per_lot": 100,
+                                    "after_max_legs": "close_cycle", "cycle_stop_pct": 20}}})

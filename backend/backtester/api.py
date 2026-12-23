@@ -36,7 +36,7 @@ async def _lifespan(_app):
     yield
 
 
-APP_VERSION = "2.3.0"
+APP_VERSION = "2.4.0"
 app = FastAPI(title="Backtest Lab", version=APP_VERSION, lifespan=_lifespan,
               description="Historical strategy research. Hypothetical results only; no live trading.")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],

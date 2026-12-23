@@ -57,6 +57,8 @@ class Cycle:
     peak_net_lots: float = 0.0
     worst_open_pnl: float = 0.0
     peak_notional: float = 0.0
+    gap: float = 0.0
+    tp: float = 0.0
 
 
 class ZoneRecoveryEngine:
@@ -109,6 +111,30 @@ class ZoneRecoveryEngine:
                     mark = row.get("mark_price")
                     fund_by_bar.setdefault(b, []).append((float(row["rate"]), float(mark) if mark is not None and not pd.isna(mark) and float(mark) > 0 else float("nan")))
 
+        # --- prior-completed-day statistics (no look-ahead): ATR and trend, keyed by each bar's UTC date
+        day = idx.normalize()
+        need_daily = z.gap_mode == "atr" or z.first_direction == "trend"
+        atr_bar = trend_bar = None
+        if need_daily:
+            dly = pd.DataFrame({"h": bars["high"].to_numpy(float), "l": bars["low"].to_numpy(float), "c": bars["close"].to_numpy(float)},
+                               index=idx).groupby(day).agg(h=("h", "max"), l=("l", "min"), c=("c", "last"))
+            pc = dly["c"].shift(1)
+            trng = pd.concat([dly["h"] - dly["l"], (dly["h"] - pc).abs(), (dly["l"] - pc).abs()], axis=1).max(axis=1)
+            atr_d = trng.rolling(z.atr_days, min_periods=z.atr_days).mean().shift(1)   # known at the start of each day
+            ema_d = dly["c"].ewm(span=z.trend_days, adjust=False, min_periods=z.trend_days).mean()
+            trend_d = np.sign(dly["c"] - ema_d).shift(1)
+            atr_bar = atr_d.reindex(day).to_numpy(float)
+            trend_bar = trend_d.reindex(day).to_numpy(float)
+        start_ok = np.ones(n, dtype=bool)
+        if z.start_hours is not None or z.no_start_weekdays:
+            loc = idx.tz_convert(z.start_tz)
+            hh = np.asarray(loc.hour + loc.minute / 60.0, dtype=float)
+            if z.start_hours is not None:
+                a_, b_ = z.start_hours
+                start_ok &= ((hh >= a_) & (hh < b_)) if a_ < b_ else ((hh >= a_) | (hh < b_))
+            if z.no_start_weekdays:
+                start_ok &= ~np.isin(np.asarray(loc.weekday), z.no_start_weekdays)
+
         capital = float(initial_capital if initial_capital is not None else cfg.initial_capital)
         cash = capital
         cyc: Cycle | None = None
@@ -129,12 +155,30 @@ class ZoneRecoveryEngine:
         def open_pnl(price: float) -> float:
             return sum(h.pnl(l.d, l.qty, l.price, price) for l in cyc.legs) if cyc else 0.0
 
+        def cycle_params(i: int) -> tuple[int, float, float] | None:
+            if z.first_direction == "trend":
+                tr = trend_bar[i]
+                if np.isnan(tr):
+                    return None
+                d = 1 if tr >= 0 else -1
+            else:
+                d = 1 if z.first_direction == "long" else -1
+            if z.gap_mode == "atr":
+                a = atr_bar[i]
+                if np.isnan(a) or a <= 0:
+                    return None
+                return d, z.gap_atr_mult * a, z.tp_atr_mult * a
+            return d, self.gap, self.tp
+
         def start_cycle(i: int, raw_level: float, gapped: bool) -> None:
             nonlocal cyc, cash, next_id
-            d = 1 if z.first_direction == "long" else -1
-            A = raw_level if d > 0 else raw_level + self.gap
-            B = A - self.gap
-            cyc = Cycle(id=next_id, start_time=idx[i], start_bar=i, A=A, B=B, first_dir=d, equity_at_start=cash)
+            prm = cycle_params(i)
+            if prm is None:
+                return
+            d, gap, tpd = prm
+            A = raw_level if d > 0 else raw_level + gap
+            B = A - gap
+            cyc = Cycle(id=next_id, start_time=idx[i], start_bar=i, A=A, B=B, first_dir=d, equity_at_start=cash, gap=gap, tp=tpd)
             next_id += 1
             add_leg(i, d, raw_level, gapped)
 
@@ -189,7 +233,7 @@ class ZoneRecoveryEngine:
             counters["cycles"] += 1
             if reason == "cycle_take_profit":
                 counters["cycles_take_profit"] += 1
-            elif reason == "max_legs_stop":
+            elif reason in ("max_legs_stop", "cycle_loss_stop", "cycle_time_stop"):
                 counters["cycles_stopped"] += 1
             elif reason == "end_of_data":
                 counters["cycles_open_at_end"] += 1
@@ -199,7 +243,7 @@ class ZoneRecoveryEngine:
                 "duration_hours": (idx[i] - cyc.start_time).total_seconds() / 3600, "bars_held": i - cyc.start_bar + 1,
                 "legs": cyc.max_legs, "peak_gross_lots": round(cyc.peak_gross_lots, 6), "peak_net_lots": round(cyc.peak_net_lots, 6),
                 "peak_notional": cyc.peak_notional, "worst_open_pnl": cyc.worst_open_pnl,
-                "upper_line": cyc.A, "lower_line": cyc.B, "exit_reason": reason, "exit_price": raw,
+                "upper_line": cyc.A, "lower_line": cyc.B, "gap": cyc.gap, "tp": cyc.tp, "exit_reason": reason, "exit_price": raw,
                 "gross_pnl": gross_total, "fees": fees_total, "funding": fund_total, "slippage_cost": slip_total,
                 "net_pnl": net, "return_pct": net / cyc.equity_at_start * 100 if cyc.equity_at_start > 0 else None,
             })
@@ -221,7 +265,7 @@ class ZoneRecoveryEngine:
                         levels.append((float(z.entry_level), "start"))
                 else:
                     last = cyc.legs[-1].d
-                    upper_tp, lower_tp = cyc.A + self.tp, cyc.B - self.tp
+                    upper_tp, lower_tp = cyc.A + cyc.tp, cyc.B - cyc.tp
                     if up:
                         levels.append((upper_tp, "tp"))
                         if last < 0:
@@ -272,7 +316,7 @@ class ZoneRecoveryEngine:
                         cash += pay
                         funding_total += pay
             # immediate start at this bar's open
-            if cyc is None and armed and z.start == "immediate" and win[i] and not ruined:
+            if cyc is None and armed and z.start == "immediate" and win[i] and not ruined and start_ok[i]:
                 start_cycle(i, O[i], False)
             elif prev_close is not None and win[i]:
                 process(i, prev_close, O[i], gap_seg=True)
@@ -281,7 +325,25 @@ class ZoneRecoveryEngine:
                 for a, b in zip(pts[:-1], pts[1:]):
                     process(i, a, b, gap_seg=False)
             if cyc is not None:
-                cyc.worst_open_pnl = min(cyc.worst_open_pnl, open_pnl(L[i] if sum(l.d * l.qty for l in cyc.legs) > 0 else H[i]))
+                worst_px = L[i] if sum(l.d * l.qty for l in cyc.legs) > 0 else H[i]
+                cyc.worst_open_pnl = min(cyc.worst_open_pnl, open_pnl(worst_px))
+                # risk stops are checked at the bar's worst price (stop order) and close at the bar close otherwise
+                if z.cycle_stop_pct and cyc.equity_at_start > 0:
+                    lim = -cyc.equity_at_start * z.cycle_stop_pct / 100
+                    if open_pnl(worst_px) <= lim:
+                        # find the price where the loss limit is hit (open P&L is linear in price)
+                        net_q = sum(l.d * l.qty for l in cyc.legs) * h.mult
+                        px_hit = C[i]
+                        if net_q != 0:
+                            base = open_pnl(0.0)
+                            px_hit = (lim - base) / net_q
+                            lo_, hi_ = min(O[i], worst_px), max(O[i], worst_px)
+                            px_hit = min(max(px_hit, lo_), hi_)
+                            if (net_q > 0 and O[i] <= px_hit) or (net_q < 0 and O[i] >= px_hit):
+                                px_hit = O[i]  # gapped through the limit
+                        close_cycle(i, px_hit, "cycle_loss_stop", limit=False)
+                if cyc is not None and z.max_cycle_hours and (idx[i] + tf - cyc.start_time).total_seconds() / 3600 >= z.max_cycle_hours:
+                    close_cycle(i, C[i], "cycle_time_stop", limit=False)
             eq = cash + (open_pnl(C[i]) if cyc else 0.0)
             min_equity = min(min_equity, eq)
             if eq <= 0 and not ruined:
@@ -300,10 +362,11 @@ class ZoneRecoveryEngine:
             prev_close = C[i]
 
         traded = win.copy()
-        big = int(((H - L) >= self.gap)[traded].sum()) if traded.any() else 0
+        gref = float(np.median([c["gap"] for c in cycles_done])) if (z.gap_mode == "atr" and cycles_done) else self.gap
+        big = int(((H - L) >= gref)[traded].sum()) if traded.any() else 0
         big_share = big / max(1, int(traded.sum()))
         if big_share > 0.2:
-            self.warnings.append(f"{big_share * 100:.0f}% of bars move more than the recovery gap ({self.gap:g}) within one bar, so several "
+            self.warnings.append(f"{big_share * 100:.0f}% of bars move more than the recovery gap ({gref:g}) within one bar, so several "
                                  "levels often fire inside a single bar and their order is assumed. Results on this timeframe are "
                                  "approximate: re-run on 1m bars to check them.")
         if path_note_needed:

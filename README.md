@@ -175,3 +175,10 @@ See **[docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md)** for the execution model, metr
 2. Pick the timeframe (M15 or H1 for multi-year tests), set the start date 5 years back and the end date to today, click **Request**.
 3. Click **Export Bars** and save the CSV.
 4. Backtest Lab → **Data** → Import CSV → instrument **FX:XAUUSD** → time zone **MT4/MT5 broker server time** (check your broker's server time; most use UTC+2/+3) → timestamps are **bar open** → import.
+
+## v2.4 — adaptive zone recovery
+
+- Zone recovery can size its gap and take-profit from volatility: `gap_mode: "atr"` with `gap_atr_mult` / `tp_atr_mult` x the prior `atr_days` completed days' average daily range (fixed per cycle, no look-ahead).
+- `first_direction: "trend"` (prior day's close vs EMA), `start_hours` + `start_tz` + `no_start_weekdays` (when new cycles may start), `cycle_stop_pct` (loss cap per cycle, % of equity), `max_cycle_hours`.
+- Library → **SA94 Adaptive Zone Recovery (gold)**, built from 5 years of XAUUSD 1-minute data, with its test results on the card.
+- Bar limit per run raised to 3,000,000 so 5 years of 1-minute data can be tested in one run.

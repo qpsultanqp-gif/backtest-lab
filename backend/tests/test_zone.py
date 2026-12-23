@@ -129,3 +129,52 @@ def test_zone_parse_point_size_follows_instrument():
     assert s["zone_recovery"]["point_size"] is None  # engine uses the selected instrument's tick
     s2 = parse_strategy(text + " 1 point = 0.01", "15m", None, None, "z", 0.1).strategy
     assert s2["zone_recovery"]["point_size"] == 0.01
+
+
+# ---------------- adaptive zone options ----------------
+import numpy as np
+import pandas as pd
+
+
+def _daily_bars(day_ranges, per_day=24, start_price=100.0, drift=0.0):
+    """Hourly bars; each UTC day has the given high-low range."""
+    rows = []
+    p = start_price
+    for rng in day_ranges:
+        for k in range(per_day):
+            o = p
+            c = p + drift
+            hi = max(o, c) + (rng / 2 if k == 12 else 0.0)
+            lo = min(o, c) - (rng / 2 if k == 12 else 0.0)
+            rows.append((o, hi, lo, c))
+            p = c
+    return bars(rows)
+
+
+def test_atr_gap_uses_only_prior_days():
+    b = _daily_bars([10] * 5 + [40] * 3)
+    s = zone(gap_mode="atr", gap_atr_mult=0.5, tp_atr_mult=0.5, atr_days=3, lot_sequence=[1, 2, 4, 8, 16, 32])
+    _, rep = ZoneRecoveryEngine(I, s, CFG).run(b, None)
+    first = rep["cycles"][0]
+    assert pd.Timestamp(first["entry_time"]).day >= 4          # needs 3 completed days of ATR first
+    # cycles starting on day 6 (first wide day) still use the ATR of days 3-5 (=10) -> gap 5
+    day6 = [c for c in rep["cycles"] if pd.Timestamp(c["entry_time"]).normalize() == b.index[5 * 24].normalize()]
+    assert day6 and all(abs(c["gap"] - 5.0) < 1e-9 for c in day6)
+
+
+def test_trend_first_direction_follows_prior_daily_trend():
+    b = _daily_bars([2] * 30, drift=-0.2)   # steady decline -> prior close below EMA -> first leg short
+    s = zone(first_direction="trend", trend_days=5, gap_points=5, take_profit_points=5)
+    _, rep = ZoneRecoveryEngine(I, s, CFG).run(b, None)
+    assert rep["cycles"] and all(c["direction"] == "short" for c in rep["cycles"])
+
+
+def test_start_hours_and_cycle_loss_stop():
+    rows = [(100, 100, 100, 100)] * 3 + [(100, 100, 60, 60)] + [(60, 60, 60, 60)] * 3
+    b = bars(rows)  # hourly from 00:00 UTC
+    s = zone(start_hours=(2, 3), start_tz="UTC", gap_points=1000, take_profit_points=1000, lot_sequence=[10], cycle_stop_pct=1, restart=False)
+    _, rep = ZoneRecoveryEngine(I, s, CFG).run(b, None)
+    c = rep["cycles"][0]
+    assert pd.Timestamp(c["entry_time"]).hour == 2              # no start before 02:00
+    assert c["exit_reason"] == "cycle_loss_stop"
+    assert abs(c["net_pnl"] - (-100.0)) < 1e-6                  # 1% of 10,000 = 100: stopped at 90 (10 units x 10)

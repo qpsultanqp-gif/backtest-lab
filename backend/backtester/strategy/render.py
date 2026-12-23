@@ -56,24 +56,39 @@ def describe_zone(s: Strategy) -> dict[str, str]:
     z = s.zone_recovery
     ps = f"{z.point_size:g}" if z.point_size else "instrument tick size"
     seq = " → ".join(f"{x:g}" for x in z.lot_sequence)
-    first = "Buy" if z.first_direction == "long" else "Sell short"
+    if z.gap_mode == "atr":
+        gap_txt = f"{z.gap_atr_mult:g} x the {z.atr_days}-day average daily range"
+        tp_txt = f"{z.tp_atr_mult:g} x the {z.atr_days}-day average daily range"
+    else:
+        gap_txt, tp_txt = f"{z.gap_points:g} points", f"{z.take_profit_points:g} points"
+    if z.first_direction == "trend":
+        first, fd = "Buy or sell in the direction of the daily trend", 0
+    else:
+        fd = 1 if z.first_direction == "long" else -1
+        first = "Buy" if fd > 0 else "Sell short"
     start = (f"{first} at the next bar open (cycle restarts after each close)" if z.start == "immediate"
              else f"{first} when price reaches {z.entry_level:g}")
+    if z.start_hours:
+        start += f", only between {z.start_hours[0]:g}:00 and {z.start_hours[1]:g}:00 {z.start_tz}"
+    stops = ["After the last leg, close the whole cycle if the next recovery trigger is hit"
+             if z.after_max_legs == "close_cycle" else "After the last leg, hold until a take-profit or the end of data"]
+    if z.cycle_stop_pct:
+        stops.append(f"close the cycle if it loses {z.cycle_stop_pct:g}% of equity")
+    if z.max_cycle_hours:
+        stops.append(f"close the cycle after {z.max_cycle_hours:g} hours")
     return {
-        "mode": "Zone recovery (hedged cycle)",
+        "mode": "Zone recovery (hedged cycle)" + (", adaptive to volatility" if z.gap_mode == "atr" else ""),
         "timeframe": s.timeframe,
         "direction": "Long and short (both legs can be open at once)",
-        "entry_long": start if z.first_direction == "long" else f"Buy when an open short moves {z.gap_points:g} points against it (back to the upper line)",
-        "entry_short": (f"Go short when an open long moves {z.gap_points:g} points against it (the RecoveryGAP)"
-                        if z.first_direction == "long" else start),
-        "exit_long": f"Close ALL legs when price reaches the upper TakeProfit ({z.take_profit_points:g} points above the upper line)",
-        "exit_short": f"Close ALL legs when price reaches the lower TakeProfit ({z.take_profit_points:g} points below the lower line)",
-        "stop_loss": ("After the last leg, close the whole cycle if the next recovery trigger is hit"
-                      if z.after_max_legs == "close_cycle" else "None - after the last leg, hold until a take-profit or the end of data"),
-        "take_profit": f"{z.take_profit_points:g} points beyond the zone (1 point = {ps})",
+        "entry_long": start if fd >= 0 else f"Buy when an open short moves the recovery gap ({gap_txt}) against it",
+        "entry_short": (f"Go short when an open long moves the recovery gap ({gap_txt}) against it" if fd >= 0 else start),
+        "exit_long": f"Close ALL legs when price reaches the upper TakeProfit ({tp_txt} above the upper line)",
+        "exit_short": f"Close ALL legs when price reaches the lower TakeProfit ({tp_txt} below the lower line)",
+        "stop_loss": "; ".join(stops),
+        "take_profit": f"{tp_txt} beyond the zone" + ("" if z.gap_mode == "atr" else f" (1 point = {ps})"),
         "sizing": f"Lots per leg: {seq} (1 lot = {z.units_per_lot:g} units)",
-        "time_exit": "none",
-        "indicators": "none",
+        "time_exit": f"{z.max_cycle_hours:g} hours per cycle" if z.max_cycle_hours else "none",
+        "indicators": f"daily ATR({z.atr_days})" if z.gap_mode == "atr" else "none",
         "reversal": "n/a",
         "trailing_stop": "none",
     }

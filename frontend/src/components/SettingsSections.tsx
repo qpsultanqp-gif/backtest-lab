@@ -183,7 +183,7 @@ export function ZoneSection({ strategy, onChange, inst }: { strategy: Strategy; 
   return (
     <div className="stack">
       <div className="grid4">
-        <label className="f">First leg<select value={z.first_direction} onChange={(e) => set({ first_direction: e.target.value })}><option value="long">Buy (long)</option><option value="short">Sell (short)</option></select></label>
+        <label className="f">First leg<select value={z.first_direction} onChange={(e) => set({ first_direction: e.target.value })}><option value="long">Buy (long)</option><option value="short">Sell (short)</option><option value="trend">Follow daily trend</option></select></label>
         <label className="f">Cycle start
           <select value={z.start} onChange={(e) => set({ start: e.target.value })}>
             <option value="immediate">Next bar open, restart after each cycle</option>
@@ -195,10 +195,24 @@ export function ZoneSection({ strategy, onChange, inst }: { strategy: Strategy; 
             <option value="close_cycle">Close the cycle at the next trigger (stop-out)</option>
             <option value="hold">Hold legs until a take-profit</option>
           </select></label>
-        <label className="f">Recovery gap (points)<input type="number" min={0} step="any" value={z.gap_points} onChange={num('gap_points')} />
-          <span className="hint">= {(z.gap_points * ps).toLocaleString()} in price</span></label>
-        <label className="f">Take profit (points beyond the zone)<input type="number" min={0} step="any" value={z.take_profit_points} onChange={num('take_profit_points')} />
-          <span className="hint">= {(z.take_profit_points * ps).toLocaleString()} in price</span></label>
+        <label className="f">Gap & take-profit size
+          <select value={z.gap_mode ?? 'points'} onChange={(e) => set({ gap_mode: e.target.value })}>
+            <option value="points">Fixed points</option>
+            <option value="atr">Adaptive: x daily ATR</option>
+          </select></label>
+        {(z.gap_mode ?? 'points') === 'atr' ? <>
+          <label className="f">Recovery gap (x daily ATR)<input type="number" min={0} step="any" value={z.gap_atr_mult ?? 0.25} onChange={num('gap_atr_mult')} />
+            <span className="hint">fixed for each cycle from the prior {z.atr_days ?? 14} days</span></label>
+          <label className="f">Take profit (x daily ATR)<input type="number" min={0} step="any" value={z.tp_atr_mult ?? 0.25} onChange={num('tp_atr_mult')} /></label>
+          <label className="f">ATR days<input type="number" min={2} step={1} value={z.atr_days ?? 14} onChange={num('atr_days')} /></label>
+        </> : <>
+          <label className="f">Recovery gap (points)<input type="number" min={0} step="any" value={z.gap_points} onChange={num('gap_points')} />
+            <span className="hint">= {(z.gap_points * ps).toLocaleString()} in price</span></label>
+          <label className="f">Take profit (points beyond the zone)<input type="number" min={0} step="any" value={z.take_profit_points} onChange={num('take_profit_points')} />
+            <span className="hint">= {(z.take_profit_points * ps).toLocaleString()} in price</span></label>
+        </>}
+        <label className="f">Cycle loss cap (% of equity)<input type="number" min={0} step="any" value={z.cycle_stop_pct ?? ''} placeholder="none" onChange={num('cycle_stop_pct')} />
+          <span className="hint">closes the whole cycle at this loss</span></label>
         <label className="f">Point size (price per point)<input type="number" min={0} step="any" value={z.point_size ?? ''} placeholder={String(inst?.tick_size ?? 0.01)} onChange={num('point_size')} />
           <span className="hint">{z.point_size ? 'fixed' : `follows instrument (${inst?.tick_size ?? 0.01})`} · MT5 gold usually 0.01</span></label>
         <label className="f">Units per lot<input type="number" min={0} step="any" value={z.units_per_lot} onChange={num('units_per_lot')} />

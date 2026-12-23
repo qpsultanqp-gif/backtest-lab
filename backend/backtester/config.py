@@ -42,7 +42,7 @@ class Settings:
         default_factory=lambda: os.environ.get("BT_BINANCE_ENABLED", "1") not in ("0", "false", "False")
     )
     http_timeout: float = field(default_factory=lambda: float(os.environ.get("BT_HTTP_TIMEOUT", "20")))
-    max_bars: int = field(default_factory=lambda: int(os.environ.get("BT_MAX_BARS", "600000")))
+    max_bars: int = field(default_factory=lambda: int(os.environ.get("BT_MAX_BARS", "3000000")))
     enable_dev_fixtures: bool = field(
         default_factory=lambda: os.environ.get("BT_ENABLE_DEV_FIXTURES", "1") not in ("0", "false", "False")
     )

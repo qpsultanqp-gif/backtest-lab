@@ -176,7 +176,9 @@ class Sizing(BaseModel):
 
 class ZoneRecoveryConfig(BaseModel):
     """Hedged zone-recovery (martingale-style) cycle. Distances are in instrument POINTS (point_size each)."""
-    first_direction: Literal["long", "short"] = "long"
+    first_direction: Literal["long", "short", "trend"] = Field(
+        default="long", description="trend: leg 1 follows the daily trend (prior day's close vs its EMA of trend_days closes)")
+    trend_days: int = Field(default=20, ge=2, le=400)
     start: Literal["immediate", "price_level"] = Field(
         default="immediate", description="immediate: open leg 1 at the next bar open (and again after each cycle); "
                                           "price_level: open leg 1 when price reaches entry_level")
@@ -192,6 +194,20 @@ class ZoneRecoveryConfig(BaseModel):
                                            "cycle at that price, or hold the legs until a take-profit or the end")
     restart: bool = True
     max_cycles: int | None = Field(default=None, ge=1, le=100000)
+    # --- adaptive options (all optional; defaults reproduce the classic fixed-points behaviour) ---
+    gap_mode: Literal["points", "atr"] = Field(
+        default="points", description="atr: gap and take-profit are multiples of the prior completed days' average true range, "
+                                      "fixed for each cycle when it starts")
+    gap_atr_mult: float = Field(default=0.25, gt=0, le=10, description="gap = this x daily ATR (atr mode)")
+    tp_atr_mult: float = Field(default=0.25, gt=0, le=20, description="take-profit distance = this x daily ATR (atr mode)")
+    atr_days: int = Field(default=14, ge=2, le=200)
+    start_hours: tuple[float, float] | None = Field(
+        default=None, description="Only start NEW cycles when the clock (start_tz) is within [from, to) hours; open cycles always continue")
+    start_tz: Literal["UTC", "Europe/London", "America/New_York", "Asia/Tokyo"] = "America/New_York"
+    no_start_weekdays: list[int] = Field(default_factory=list, description="0=Mon..6=Sun: no new cycles on these days (start_tz)")
+    cycle_stop_pct: float | None = Field(
+        default=None, gt=0, le=100, description="Close the whole cycle if its open loss reaches this % of equity at cycle start")
+    max_cycle_hours: float | None = Field(default=None, gt=0, le=10000, description="Close a cycle still open after this many hours")
 
     @field_validator("lot_sequence")
     @classmethod
