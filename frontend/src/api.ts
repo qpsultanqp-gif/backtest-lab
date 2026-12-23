@@ -3,7 +3,7 @@
 export interface DateRange { start?: string | null; end?: string | null; note?: string }
 export interface Instrument {
   id: string; symbol: string; name: string; exchange: string; venue: string
-  instrument_type: 'expiring_future' | 'perpetual' | 'delivery_future' | 'stock'
+  instrument_type: 'expiring_future' | 'perpetual' | 'delivery_future' | 'stock' | 'spot_fx'
   groups: string[]; underlying: string; quote_currency: string; settlement_currency: string
   contract_multiplier: number; is_inverse: boolean; tick_size?: number | null; tick_value?: number | null
   min_qty?: number | null; qty_step?: number | null; min_notional?: number | null; qty_unit: string
