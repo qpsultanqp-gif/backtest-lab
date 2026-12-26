@@ -62,7 +62,7 @@ def describe_zone(s: Strategy) -> dict[str, str]:
     else:
         gap_txt, tp_txt = f"{z.gap_points:g} points", f"{z.take_profit_points:g} points"
     if z.first_direction == "trend":
-        first, fd = "Buy or sell in the direction of the daily trend", 0
+        first, fd = f"Buy or sell in the direction of the {'daily' if z.trend_timeframe == '1d' else z.trend_timeframe} trend", 0
     else:
         fd = 1 if z.first_direction == "long" else -1
         first = "Buy" if fd > 0 else "Sell short"

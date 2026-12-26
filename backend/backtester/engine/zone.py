@@ -118,7 +118,7 @@ class ZoneRecoveryEngine:
 
         # --- prior-completed-day statistics (no look-ahead): ATR and trend, keyed by each bar's UTC date
         day = idx.normalize()
-        need_daily = z.gap_mode == "atr" or z.first_direction == "trend"
+        need_daily = z.gap_mode == "atr" or (z.first_direction == "trend" and z.trend_timeframe == "1d")
         atr_bar = trend_bar = None
         if need_daily:
             dly = pd.DataFrame({"h": bars["high"].to_numpy(float), "l": bars["low"].to_numpy(float), "c": bars["close"].to_numpy(float)},
@@ -130,6 +130,14 @@ class ZoneRecoveryEngine:
             trend_d = np.sign(dly["c"] - ema_d).shift(1)
             atr_bar = atr_d.reindex(day).to_numpy(float)
             trend_bar = trend_d.reindex(day).to_numpy(float)
+        if z.first_direction == "trend" and z.trend_timeframe != "1d":
+            htf = to_delta(z.trend_timeframe)
+            c_h = bars["close"].astype(float).groupby(idx.floor(htf)).last()
+            ema_h = c_h.ewm(span=z.trend_days, adjust=False, min_periods=z.trend_days).mean()
+            sig = np.sign(c_h - ema_h).to_numpy(float)
+            # a candle is usable from its close onwards: last candle with start + htf <= this bar's open
+            k = (c_h.index + htf).searchsorted(idx, side="right") - 1
+            trend_bar = np.where(k >= 0, sig[np.maximum(k, 0)], np.nan)
         start_ok = np.ones(n, dtype=bool)
         if z.start_hours is not None or z.no_start_weekdays:
             loc = idx.tz_convert(z.start_tz)
@@ -147,6 +155,7 @@ class ZoneRecoveryEngine:
         leg_rows: list[dict] = []
         equity = np.full(n, np.nan)
         netpos = np.zeros(n)
+        eq_low = np.full(n, np.nan)   # equity at each bar's worst price for the open legs
         counters = {"cycles": 0, "cycles_take_profit": 0, "cycles_stopped": 0, "cycles_open_at_end": 0, "legs": 0,
                     "skipped_equity_depleted": 0, "gap_fills": 0}
         ruined = False
@@ -353,9 +362,11 @@ class ZoneRecoveryEngine:
                 pts = [O[i], L[i], H[i], C[i]] if C[i] >= O[i] else [O[i], H[i], L[i], C[i]]
                 for a, b in zip(pts[:-1], pts[1:]):
                     process(i, a, b, gap_seg=False)
+            eq_worst = np.inf
             if cyc is not None:
                 worst_px = L[i] if sum(l.d * l.qty for l in cyc.legs) > 0 else H[i]
                 cyc.worst_open_pnl = min(cyc.worst_open_pnl, open_pnl(worst_px))
+                eq_worst = cash + open_pnl(worst_px)
                 # risk stops are checked at the bar's worst price (stop order) and close at the bar close otherwise
                 if z.cycle_stop_pct and cyc.equity_at_start > 0:
                     lim = -cyc.equity_at_start * z.cycle_stop_pct / 100
@@ -387,6 +398,7 @@ class ZoneRecoveryEngine:
                 close_cycle(i, C[i], "end_of_data" if i == n - 1 else "window_end", limit=False)
                 eq = cash
             equity[i] = eq
+            eq_low[i] = min(eq, eq_worst)
             netpos[i] = sum(l.d * l.qty for l in cyc.legs) if cyc else 0.0
             prev_close = C[i]
 
@@ -413,6 +425,8 @@ class ZoneRecoveryEngine:
         for c in cycles_done:
             legs_hist[c["legs"]] = legs_hist.get(c["legs"], 0) + 1
         nmax = len(self.qtys)
+        peak_eq = np.maximum.accumulate(np.maximum(eq.to_numpy(), capital))
+        stops = [c for c in cycles_done if c["exit_reason"] in ("max_legs_stop", "cycle_loss_stop", "cycle_time_stop")]
         report = {
             "settings": z.model_dump(), "point_size": self.ps, "gap_price": self.gap, "tp_price": self.tp,
             "qty_per_leg": self.qtys, "qty_unit": self.inst.qty_unit,
@@ -426,6 +440,9 @@ class ZoneRecoveryEngine:
             "peak_net_lots": max((c["peak_net_lots"] for c in cycles_done), default=0),
             "peak_notional_to_equity": max_lev,
             "min_equity": min_equity,
+            "max_drawdown_intrabar_pct": float(np.nanmin(eq_low / peak_eq - 1) * 100) if n else 0.0,
+            "stopped_by_reason": {r: sum(c["exit_reason"] == r for c in stops) for r in sorted({c["exit_reason"] for c in stops})},
+            "worst_stop_pct_of_equity": min((c["return_pct"] for c in stops if c["return_pct"] is not None), default=None),
             "bars_wider_than_gap_pct": big_share * 100,
             "path_assumption": "Intrabar order assumed open->low->high->close (up bar) / open->high->low->close (down bar).",
         }

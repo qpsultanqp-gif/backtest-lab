@@ -207,3 +207,23 @@ def test_trailing_works_on_downside_breakout():
     assert c["exit_reason"] == "trailing_stop" and abs(c["exit_price"] - 75) < 1e-9
     # long 1 @100 -> 75 = -25 ; short 2 @90 -> 75 = +30  => +5 (fixed TP at 80 would give -20 + 20 = 0)
     assert abs(c["net_pnl"] - 5) < 1e-9
+
+
+def test_4h_trend_uses_only_closed_4h_candles():
+    # hourly closes: up to 12:00, then a crash inside the 12:00-16:00 candle, flat afterwards
+    closes = [100 + k for k in range(12)] + [50] * 12
+    b = bars([(c, c, c, c) for c in closes])
+    s = zone(first_direction="trend", trend_timeframe="4h", trend_days=2, gap_points=1, take_profit_points=1, max_cycle_hours=1)
+    _, rep = ZoneRecoveryEngine(I, s, CFG).run(b, None)
+    by_hour = {pd.Timestamp(c["entry_time"]).hour: c["direction"] for c in rep["cycles"]}
+    assert min(by_hour) == 8                                      # two closed candles needed first
+    assert all(by_hour[h] == "long" for h in range(8, 16))        # the crash candle is not visible until it closes at 16:00
+    assert by_hour[16] == "short"
+
+
+def test_stop_report_separates_reasons_and_real_loss_size():
+    rows = [(100, 100, 100, 100), (100, 100, 89, 92), (92, 101, 92, 101)]
+    _, rep = ZoneRecoveryEngine(I, zone(lot_sequence=[1, 2], restart=False, cycle_stop_pct=20), CFG).run(bars(rows), None)
+    assert rep["stopped_by_reason"] == {"max_legs_stop": 1}
+    assert rep["worst_stop_pct_of_equity"] == pytest.approx(-0.2)  # -20 on 10,000, not the 20% cap
+    assert rep["max_drawdown_intrabar_pct"] <= -0.2 + 1e-9

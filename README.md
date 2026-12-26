@@ -187,3 +187,5 @@ See **[docs/ASSUMPTIONS.md](docs/ASSUMPTIONS.md)** for the execution model, metr
 
 - `trail_after_tp`: when price crosses the upper or lower TakeProfit, the cycle stays open and a stop trails the move (`trail_atr_mult` x daily ATR in adaptive mode, or `trail_points`). With `trail_lock_tp` (default) the stop never goes below the TakeProfit line it crossed. All legs close together when it is hit.
 - Library → **SA94 Adaptive Zone Recovery + Trailing (gold)**: 2022-2026 on 1m XAUUSD with standard costs +129%, max drawdown -14% (fixed TP: +101%, -22%).
+- Safety stops in that run: 17 of 1,817 cycles, all from needing a 7th leg. They lost 2.7-8.7% of equity each; the 20% cycle cap never triggered.
+- The first leg can follow the 4-hour trend (`first_direction: trend`, `trend_timeframe: 4h`), read from closed 4-hour candles only. On the same data it did worse than always buying first.

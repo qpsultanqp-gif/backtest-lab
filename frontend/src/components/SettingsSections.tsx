@@ -183,7 +183,7 @@ export function ZoneSection({ strategy, onChange, inst }: { strategy: Strategy; 
   return (
     <div className="stack">
       <div className="grid4">
-        <label className="f">First leg<select value={z.first_direction} onChange={(e) => set({ first_direction: e.target.value })}><option value="long">Buy (long)</option><option value="short">Sell (short)</option><option value="trend">Follow daily trend</option></select></label>
+        <label className="f">First leg<select value={z.first_direction === "trend" && z.trend_timeframe === "4h" ? "trend4h" : z.first_direction} onChange={(e) => set(e.target.value === "trend4h" ? { first_direction: "trend", trend_timeframe: "4h", trend_days: 50 } : { first_direction: e.target.value, trend_timeframe: "1d", trend_days: 20 })}><option value="long">Buy (long)</option><option value="short">Sell (short)</option><option value="trend">Follow daily trend</option><option value="trend4h">Follow 4-hour trend</option></select></label>
         <label className="f">Cycle start
           <select value={z.start} onChange={(e) => set({ start: e.target.value })}>
             <option value="immediate">Next bar open, restart after each cycle</option>

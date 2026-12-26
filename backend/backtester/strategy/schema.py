@@ -178,7 +178,9 @@ class ZoneRecoveryConfig(BaseModel):
     """Hedged zone-recovery (martingale-style) cycle. Distances are in instrument POINTS (point_size each)."""
     first_direction: Literal["long", "short", "trend"] = Field(
         default="long", description="trend: leg 1 follows the daily trend (prior day's close vs its EMA of trend_days closes)")
-    trend_days: int = Field(default=20, ge=2, le=400)
+    trend_days: int = Field(default=20, ge=2, le=400, description="EMA length in trend_timeframe bars (days by default)")
+    trend_timeframe: Literal["1d", "4h"] = Field(
+        default="1d", description="Candles the trend is read from. Only completed candles are used (4h candles are aligned to 00:00 UTC)")
     start: Literal["immediate", "price_level"] = Field(
         default="immediate", description="immediate: open leg 1 at the next bar open (and again after each cycle); "
                                           "price_level: open leg 1 when price reaches entry_level")
